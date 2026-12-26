@@ -67,7 +67,7 @@
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
    android:orientation="horizontal">
    <Button android:id="@+id/live_sports_button" android:layout_width="0dp"
-    android:layout_height="66dp" android:layout_weight="1" android:text="LIVE\nSPORTS"
+    android:layout_height="66dp" android:layout_weight="1" android:text="LIVE TV &\nSPORTS"
     android:textAllCaps="false" android:textSize="11sp" android:textColor="#FFFFFF"
     android:backgroundTint="#214B3B"/>
    <Space android:layout_width="6dp" android:layout_height="1dp"/>
