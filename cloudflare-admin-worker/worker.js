@@ -1,5 +1,6 @@
 /**
  * Universal Player catalog admin + encrypted private playback API.
+ * Deployment marker: private-playback-kv-v1.
  * Public catalog contains metadata and playbackConfigId only.
  * Private packages are AES-256-GCM encrypted in Workers KV.
  */
