@@ -15,6 +15,7 @@ import android.os.Build
 import android.util.Rational
 import android.content.pm.ActivityInfo
 import android.view.View
+import android.view.ViewGroup
 import android.view.ScaleGestureDetector
 import android.view.WindowManager
 import android.text.InputType
