@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ultimate-player-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -72,6 +76,7 @@ jobs:
           test -s "$APK"
           ls -lh "$APK"
           sha256sum "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.manutech.universalplayer.clone'"
 
       - name: Sign APK with stable certificate
         env:
