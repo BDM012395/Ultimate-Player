@@ -468,7 +468,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCatalogAdmin() {
         val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
-        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val endpoint = prefs.getString("endpoint", "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev/v1/admin/catalog").orEmpty()
         val savedKey = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
         if (savedKey != null && endpoint.isNotBlank()) { loadAdminCatalog(endpoint, savedKey); return }
         val endpointInput = EditText(this).apply { hint = "https://your-admin-worker.workers.dev/v1/admin/catalog"; setText(endpoint); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
@@ -480,7 +480,7 @@ class MainActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this).setTitle("ADMIN LOGIN").setView(form).setNegativeButton("CANCEL", null).setPositiveButton("LOGIN", null).create().also { dialog ->
             dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val ep=endpointInput.text.toString().trim().trimEnd('/'); val key=keyInput.text.toString()
+                val entered=endpointInput.text.toString().trim().trimEnd('/'); val ep=if (entered.endsWith("/v1/admin/catalog")) entered else "$entered/v1/admin/catalog"; val key=keyInput.text.toString()
                 if (!ep.startsWith("https://") || !ep.endsWith("/v1/admin/catalog") || key.isBlank()) { Toast.makeText(this,"Enter a valid HTTPS Admin Worker URL and key.",Toast.LENGTH_LONG).show(); return@setOnClickListener }
                 dialog.dismiss()
                 Thread { try {
