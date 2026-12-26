@@ -1,7 +1,7 @@
 {
-  "version": "0.7.4",
-  "versionCode": 11,
-  "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.4/Universal-Player.apk",
-  "releaseNotes": "Universal Player v0.7.4 update."
-}\n
+  "version": "0.8.0",
+  "versionCode": 12,
+  "packageName": "com.manutech.multiplayer",
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.0/MultiPlayer.apk",
+  "releaseNotes": "MultiPlayer v0.8.0: public universal streaming player."
+}
