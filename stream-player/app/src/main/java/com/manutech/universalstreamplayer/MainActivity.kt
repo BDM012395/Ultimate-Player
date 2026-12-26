@@ -2940,43 +2940,66 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fetchAndPlayPrivatePackage(configId: String, title: String) {
-        status.text = "सुरक्षित Playback Package लोड हो रहा है…"
-        Thread {
-            try {
-                require(configId.matches(Regex("[A-Za-z0-9_-]{1,120}"))) { "Invalid playback configuration ID." }
-                val connection = (URL("$privatePlaybackApiBase/v1/playback/$configId").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    instanceFollowRedirects = false
-                    connectTimeout = 15000
-                    readTimeout = 25000
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("Cache-Control", "no-store")
-                }
-                val code = connection.responseCode
-                val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                connection.disconnect()
-                if (code !in 200..299) {
-                    val error = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
-                    throw java.io.IOException(error.ifBlank { "Playback API HTTP $code" })
-                }
-                val root = JSONObject(body)
-                val playback = root.optJSONObject("playback") ?: throw IllegalStateException("Playback package missing.")
-                val value = "NOVA_PLAYBACK_V1:" + playback.toString()
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        try { playSavedStream(value, title) }
-                        catch (e: Exception) { status.text = "Playback package error: ${e.message}" }
+        val keyInput = EditText(this).apply {
+            hint = "Admin API Key"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this)
+            .setTitle("PRIVATE PLAYBACK AUTH")
+            .setMessage("Encrypted private playback खोलने के लिए अपना Admin API Key दर्ज करें।")
+            .setView(keyInput)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("PLAY", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val key = keyInput.text.toString()
+                        if (key.isBlank()) {
+                            keyInput.error = "Admin key जरूरी है"
+                            return@setOnClickListener
+                        }
+                        dialog.dismiss()
+                        status.text = "सुरक्षित Playback Package लोड हो रहा है…"
+                        Thread {
+                            try {
+                                require(configId.matches(Regex("[A-Za-z0-9_-]{1,120}"))) { "Invalid playback configuration ID." }
+                                val connection = (URL("$privatePlaybackApiBase/v1/playback/$configId").openConnection() as HttpURLConnection).apply {
+                                    requestMethod = "GET"
+                                    instanceFollowRedirects = false
+                                    connectTimeout = 15000
+                                    readTimeout = 25000
+                                    setRequestProperty("Authorization", "Bearer $key")
+                                    setRequestProperty("Accept", "application/json")
+                                    setRequestProperty("Cache-Control", "no-store")
+                                }
+                                val code = connection.responseCode
+                                val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                                connection.disconnect()
+                                if (code !in 200..299) {
+                                    val error = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
+                                    throw java.io.IOException(error.ifBlank { "Playback API HTTP $code" })
+                                }
+                                val root = JSONObject(body)
+                                val playback = root.optJSONObject("playback") ?: throw IllegalStateException("Playback package missing.")
+                                val value = "NOVA_PLAYBACK_V1:" + playback.toString()
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed) {
+                                        try { playSavedStream(value, title) }
+                                        catch (e: Exception) { status.text = "Playback package error: ${e.message}" }
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed) {
+                                        status.text = "Private playback error: ${e.message}"
+                                        Toast.makeText(this, "Playback configuration लोड नहीं हुई: ${e.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        }.start()
                     }
                 }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        status.text = "Private playback error: ${e.message}"
-                        Toast.makeText(this, "Playback configuration लोड नहीं हुई: ${e.message}", Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-        }.start()
+            }.show()
     }
 
     private fun playSavedStream(savedValue: String, displayTitle: String? = null) {
