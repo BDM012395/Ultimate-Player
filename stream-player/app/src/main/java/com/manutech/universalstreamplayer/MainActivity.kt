@@ -626,6 +626,22 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
         val poster = EditText(this).apply { hint = "Poster image URL (optional)"; setText(editing?.second?.optString("posterUrl") ?: "") }
+        val mimeType = EditText(this).apply {
+            hint = "MIME type (optional, e.g. application/dash+xml)"
+            setText(editing?.second?.optString("mimeType") ?: "")
+        }
+        val headersJson = EditText(this).apply {
+            hint = "Request headers JSON (optional)"
+            setText(editing?.second?.optJSONObject("headers")?.toString() ?: "")
+            minLines = 2
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        val drmJson = EditText(this).apply {
+            hint = "DRM config JSON (license-server settings only; no keys)"
+            setText(editing?.second?.optJSONObject("drm")?.toString() ?: "")
+            minLines = 2
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
         val category = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
         }
@@ -635,6 +651,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(8), dp(20), dp(4))
             addView(TextView(this@MainActivity).apply { text = "Category"; setTextColor(0xFFFFFFFF.toInt()) })
             addView(category); addView(title); addView(stream); addView(poster)
+            addView(mimeType); addView(headersJson); addView(drmJson)
+            addView(TextView(this@MainActivity).apply {
+                text = "Security: this catalog is public. Never enter ClearKey values, content keys, passwords, or private tokens here."
+                setTextColor(0xFFFFB86B.toInt())
+                setPadding(0, dp(8), 0, dp(4))
+            })
         }
         AlertDialog.Builder(this).setTitle(if (editing == null) "ADD ONLINE LINK" else "EDIT ONLINE LINK")
             .setView(form).setNegativeButton("CANCEL", null).setPositiveButton("SAVE", null).create().also { dialog ->
@@ -645,6 +667,26 @@ class MainActivity : AppCompatActivity() {
                         val parsed = Uri.parse(urlText)
                         if (name.isBlank() || parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()) {
                             Toast.makeText(this, "Title and valid HTTP(S) URL are required.", Toast.LENGTH_LONG).show()
+                            return@setOnClickListener
+                        }
+                        val headersText = headersJson.text.toString().trim()
+                        val drmText = drmJson.text.toString().trim()
+                        val headersObject = try {
+                            if (headersText.isBlank()) null else JSONObject(headersText)
+                        } catch (_: Exception) {
+                            Toast.makeText(this, "Headers must be valid JSON object.", Toast.LENGTH_LONG).show()
+                            return@setOnClickListener
+                        }
+                        val drmObject = try {
+                            if (drmText.isBlank()) null else JSONObject(drmText)
+                        } catch (_: Exception) {
+                            Toast.makeText(this, "DRM config must be valid JSON object.", Toast.LENGTH_LONG).show()
+                            return@setOnClickListener
+                        }
+                        val forbiddenSecretFields = setOf("clearkey", "key", "keys", "contentkey", "password", "token", "authorization")
+                        if (headersObject?.keys()?.asSequence()?.any { it.lowercase() in forbiddenSecretFields } == true ||
+                            drmObject?.keys()?.asSequence()?.any { it.lowercase() in forbiddenSecretFields } == true) {
+                            Toast.makeText(this, "Do not publish keys, passwords, or private tokens in the public catalog.", Toast.LENGTH_LONG).show()
                             return@setOnClickListener
                         }
                         val targetId = arrayOf("movies", "videos", "series")[category.selectedItemPosition]
@@ -669,6 +711,10 @@ class MainActivity : AppCompatActivity() {
                         saved.put("title", name).put("streamUrl", urlText).put("url", urlText).put("enabled", true)
                         val posterUrl = poster.text.toString().trim()
                         if (posterUrl.isNotBlank()) saved.put("posterUrl", posterUrl) else saved.remove("posterUrl")
+                        val mimeText = mimeType.text.toString().trim()
+                        if (mimeText.isNotBlank()) saved.put("mimeType", mimeText) else saved.remove("mimeType")
+                        if (headersObject != null) saved.put("headers", headersObject) else saved.remove("headers")
+                        if (drmObject != null) saved.put("drm", drmObject) else saved.remove("drm")
                         if (editing == null || editing.first != targetId) {
                             target.put("items", (target.optJSONArray("items") ?: JSONArray()).put(saved))
                         }
