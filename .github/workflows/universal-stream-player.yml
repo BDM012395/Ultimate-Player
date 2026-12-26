@@ -115,6 +115,13 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$CODE" >> "$GITHUB_OUTPUT"
 
+      - name: Remove obsolete MultiPlayer APK from reused release tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\\([^\"]*\\)".*/\\1/p' stream-player/app/build.gradle.kts | head -n1)
+          gh release delete-asset "v$VERSION" "MultiPlayer.apk" --yes || true
+
       - name: Prepare release APK
         run: cp stream-player/app/build/outputs/apk/debug/app-debug.apk Ultimate-Player.apk
 
