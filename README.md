@@ -1,10 +1,10 @@
-# MultiPlayer
+# Ultimate Player
 
-Independent Android universal streaming player for public users.
+Independent Android universal streaming player for end users.
 
-- App display name: **MultiPlayer**
-- Application ID: `com.manutech.multiplayer`
-- Release line: **0.8.0**
+- App display name: **Ultimate Player**
+- Application ID: `com.manutech.universalplayer.clone`
+- Release line: **0.8.1**
 - Android app module: `stream-player/`
 
-Includes the public-facing player and catalog experience. The owner-only catalog administration worker remains separate and is not embedded as an admin dashboard or admin credential in the public APK.
+The public APK contains player, library, settings, catalog browsing and update features only. Administrative login, catalog editing, publishing and admin controls are not included in the user application.
