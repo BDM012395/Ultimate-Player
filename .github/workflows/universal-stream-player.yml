@@ -68,12 +68,13 @@ jobs:
       - name: Verify APK
         run: |
           set -euo pipefail
-          APK="stream-player/app/build/outputs/apk/user/debug/app-user-debug.apk"
-          test -s "$APK"
-          ls -lh "$APK"
-          sha256sum "$APK"
+          for APK in stream-player/app/build/outputs/apk/user/debug/app-user-debug.apk stream-player/app/build/outputs/apk/admin/debug/app-admin-debug.apk; do
+            test -s "$APK"
+            ls -lh "$APK"
+            sha256sum "$APK"
+          done
 
-      - name: Sign APK with stable certificate
+      - name: Sign both APKs with stable certificate
         env:
           NOVA_KEYSTORE_PATH: ${{ env.NOVA_KEYSTORE_PATH }}
           NOVA_KEYSTORE_PASSWORD: ${{ env.NOVA_KEYSTORE_PASSWORD }}
@@ -81,21 +82,16 @@ jobs:
           NOVA_KEY_PASSWORD: ${{ env.NOVA_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          APK="stream-player/app/build/outputs/apk/user/debug/app-user-debug.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          if [[ -n "${NOVA_KEYSTORE_PATH:-}" && -n "${NOVA_KEYSTORE_PASSWORD:-}" && -n "${NOVA_KEY_ALIAS:-}" && -n "${NOVA_KEY_PASSWORD:-}" ]]; then
-            "$APKSIGNER" sign --ks "$NOVA_KEYSTORE_PATH" --ks-key-alias "$NOVA_KEY_ALIAS" --ks-pass "pass:$NOVA_KEYSTORE_PASSWORD" --key-pass "pass:$NOVA_KEY_PASSWORD" --out "$RUNNER_TEMP/Universal-Player-signed.apk" "$APK"
-            mv "$RUNNER_TEMP/Universal-Player-signed.apk" "$APK"
-            "$APKSIGNER" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/apk-signature.txt"
-            KEYSTORE_SHA=$(keytool -exportcert -alias "$NOVA_KEY_ALIAS" -keystore "$NOVA_KEYSTORE_PATH" -storepass "$NOVA_KEYSTORE_PASSWORD" | sha256sum | awk '{print toupper($1)}')
-            APK_SHA=$(sed -nE 's/.*certificate SHA-256 digest: ([0-9A-Fa-f:]+).*/\1/p' "$RUNNER_TEMP/apk-signature.txt" | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          KEYSTORE_SHA=$(keytool -exportcert -alias "$NOVA_KEY_ALIAS" -keystore "$NOVA_KEYSTORE_PATH" -storepass "$NOVA_KEYSTORE_PASSWORD" | sha256sum | awk '{print toupper($1)}')
+          for APK in stream-player/app/build/outputs/apk/user/debug/app-user-debug.apk stream-player/app/build/outputs/apk/admin/debug/app-admin-debug.apk; do
+            "$APKSIGNER" sign --ks "$NOVA_KEYSTORE_PATH" --ks-key-alias "$NOVA_KEY_ALIAS" --ks-pass "pass:$NOVA_KEYSTORE_PASSWORD" --key-pass "pass:$NOVA_KEY_PASSWORD" "$APK"
+            "$APKSIGNER" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/$(basename "$APK").signature.txt"
+            APK_SHA=$(sed -nE 's/.*certificate SHA-256 digest: ([0-9A-Fa-f:]+).*/\\1/p' "$RUNNER_TEMP/$(basename "$APK").signature.txt" | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
             test -n "$APK_SHA"
             test "$KEYSTORE_SHA" = "$APK_SHA"
-            echo "APK signer matches the configured NOVA keystore certificate."
-          else
-            echo "::error::Stable signing secrets are required for a safe update release."
-            exit 1
-          fi
+          done
+          echo "Both APKs are signed with the configured stable certificate."
 
       - name: Require stable signing before release
         run: test "${{ steps.signing.outputs.stable }}" = "true"
@@ -110,8 +106,9 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$CODE" >> "$GITHUB_OUTPUT"
 
-      - name: Prepare release APK
-        run: cp stream-player/app/build/outputs/apk/user/debug/app-user-debug.apk Universal-Player.apk
+      - name: Prepare release APKs
+        run: |
+          cp stream-player/app/build/outputs/apk/user/debug/app-user-debug.apk Universal-Player.apk
           cp stream-player/app/build/outputs/apk/admin/debug/app-admin-debug.apk Universal-Player-Admin.apk
 
       - name: Publish latest APK release
