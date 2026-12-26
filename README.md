@@ -1,9 +1,9 @@
-# Universal Player — Independent Project
+# Ultimate Player Admin
 
-Independent Android Universal Player source project.
+Independent Android media player admin application.
 
-- App display name: **Universal Player**
-- Independent project release line: **0.1**
+- App display name: **Ultimate Player Admin**
+- Independent project release line: **0.7.4**
 - Source baseline: `BDM012395/Office-Master` branch `fix/catalog-v3-url-playback-v1.10.82`
 - Android app module: `stream-player/`
 
