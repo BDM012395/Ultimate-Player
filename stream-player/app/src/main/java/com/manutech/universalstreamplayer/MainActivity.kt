@@ -621,8 +621,8 @@ class MainActivity : AppCompatActivity() {
         val poster = EditText(this).apply { hint = "Poster image URL (optional)"; setText(editing?.second?.optString("posterUrl") ?: "") }
         val category = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
-            selection = when (editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 }
         }
+        category.setSelection(when (editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 })
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(4))
@@ -640,7 +640,7 @@ class MainActivity : AppCompatActivity() {
                             Toast.makeText(this, "Title and valid HTTP(S) URL are required.", Toast.LENGTH_LONG).show()
                             return@setOnClickListener
                         }
-                        val targetId = categoryIds[category.selectedItemPosition]
+                        val targetId = arrayOf("movies", "videos", "series")[category.selectedItemPosition]
                         if (editing != null && editing.first != targetId) {
                             for (i in 0 until categories.length()) {
                                 val group = categories.optJSONObject(i) ?: continue
