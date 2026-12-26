@@ -15,7 +15,7 @@
     <TextView android:id="@+id/header_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
      android:text="UNIVERSAL PLAYER" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="21sp" android:letterSpacing="0.04"/>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-     android:text="PLAY ANYTHING. YOUR WAY." android:textColor="#9A9DA5" android:textSize="10sp" android:letterSpacing="0.10"/>
+     android:id="@+id/header_subtitle" android:text="PLAY ANYTHING. YOUR WAY." android:textColor="#9A9DA5" android:textSize="10sp" android:letterSpacing="0.10"/>
    </LinearLayout>
    <ImageButton android:id="@+id/home_menu_button" android:layout_width="44dp" android:layout_height="44dp"
     android:contentDescription="Open app menu" android:src="@android:drawable/ic_menu_sort_by_size"
@@ -38,17 +38,17 @@
    android:visibility="gone" android:inputType="textUri"/>
 
   <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-   android:text="MY ENTERTAINMENT LIBRARY" android:textColor="#FFFFFF" android:textStyle="bold"
+   android:id="@+id/local_library_heading" android:text="MY ENTERTAINMENT LIBRARY" android:textColor="#FFFFFF" android:textStyle="bold"
    android:textSize="17sp" android:paddingTop="14dp" android:paddingBottom="5dp"/>
   <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-   android:text="Save streams by name, import playlists and play your media."
+   android:id="@+id/local_library_description" android:text="Save streams by name, import playlists and play your media."
    android:textColor="#9A9DA5" android:textSize="12sp" android:paddingBottom="12dp"/>
 
   <Button android:id="@+id/add_link_button" android:layout_width="match_parent"
    android:layout_height="54dp" android:text="+  ADD STREAM LINK"
    android:textAllCaps="false" android:textStyle="bold" android:textColor="#07150F"
    android:backgroundTint="#21D18B"/>
-  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+  <LinearLayout android:id="@+id/import_actions_row" android:layout_width="match_parent" android:layout_height="wrap_content"
    android:orientation="horizontal" android:layout_marginTop="8dp">
    <Button android:id="@+id/import_playlist_button" android:layout_width="0dp"
     android:layout_height="48dp" android:layout_weight="1" android:text="IMPORT M3U"
@@ -81,7 +81,7 @@
    android:textAllCaps="false" android:textSize="13sp" android:textColor="#FFFFFF"
    android:backgroundTint="#214B3B"/>
   <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-   android:text="ADVANCED" android:textColor="#9A9DA5" android:textStyle="bold"
+   android:id="@+id/advanced_heading" android:text="ADVANCED" android:textColor="#9A9DA5" android:textStyle="bold"
    android:textSize="11sp" android:paddingTop="18dp" android:paddingBottom="3dp"/>
   <Button android:id="@+id/drm_button" android:layout_width="match_parent"
    android:layout_height="44dp" android:text="AUTHORIZED DRM SETTINGS"
