@@ -24,7 +24,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-
       - name: Build debug APK
         run: |
           gradle --no-daemon -p stream-player :app:assembleDebug
@@ -33,7 +32,7 @@ jobs:
         run: |
           mkdir -p release
           cp stream-player/app/build/outputs/apk/debug/app-debug.apk release/Universal-Player-v0.7.1.apk
-          test -s release/Universal-Player-v0.7.apk
+          test -s release/Universal-Player-v0.7.1.apk
 
       - name: Publish GitHub release with direct APK
         uses: softprops/action-gh-release@v2
@@ -42,5 +41,5 @@ jobs:
           name: Universal Player v0.7.1
           target_commitish: ${{ github.sha }}
           make_latest: true
-          files: release/Universal-Player-v0.7.apk
+          files: release/Universal-Player-v0.7.1.apk
           fail_on_unmatched_files: true
