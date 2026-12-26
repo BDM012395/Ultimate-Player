@@ -3270,14 +3270,15 @@ class MainActivity : AppCompatActivity() {
                         status.text = "CloudStream ClearKey metadata is invalid."
                     }
                 }
-                incomingDrm.uuid != C.CLEARKEY_UUID -> {
+                incomingDrm.uuid != C.CLEARKEY_UUID || !selectedLicenseUrl.isNullOrBlank() -> {
+                    // ClearKey may be supplied either as local JWK key material or by an
+                    // authorized provider license endpoint. Do not silently skip the
+                    // license callback merely because the DRM scheme is ClearKey.
                     val licenseHeadersWithDefaults = defaultHeaders.toMutableMap().apply {
                         putAll(licenseHeaders)
                     }
                     val licenseFactory = DefaultHttpDataSource.Factory()
                         .setDefaultRequestProperties(licenseHeadersWithDefaults)
-                    // HttpMediaDrmCallback requires an HttpDataSource.Factory. Passing a
-                    // DefaultDataSource.Factory here is a type mismatch and prevents compilation.
                     val callback = HttpMediaDrmCallback(selectedLicenseUrl, licenseFactory)
                     val manager = DefaultDrmSessionManager.Builder()
                         .setPlayClearSamplesWithoutKeys(true)
@@ -3286,11 +3287,7 @@ class MainActivity : AppCompatActivity() {
                         .setUuidAndExoMediaDrmProvider(incomingDrm.uuid, FrameworkMediaDrm.DEFAULT_PROVIDER)
                         .build(callback)
                     mediaSourceFactory.setDrmSessionManagerProvider { manager }
-                    status.text = if (selectedLicenseUrl.isNullOrBlank()) {
-                        "CloudStream DRM metadata received. Preparing license session from DASH metadata…"
-                    } else {
-                        "CloudStream DRM metadata received. Preparing authorized license session…"
-                    }
+                    status.text = "DRM metadata received. Preparing authorized license session…"
                 }
                 else -> {
                     status.text = "CloudStream DRM metadata received, but ClearKey key material is missing."
