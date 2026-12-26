@@ -9,25 +9,20 @@ android {
         applicationId = "com.manutech.universalplayer.clone"
         minSdk = 23
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.7.2"
+        versionCode = 10
+        versionName = "0.7.3"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-
-    // Use the same private keystore for every APK build once GitHub Actions
-    // secrets are configured. Until then, retain the normal debug signing.
     val novaKeystorePath = System.getenv("NOVA_KEYSTORE_PATH")
     val novaKeystorePassword = System.getenv("NOVA_KEYSTORE_PASSWORD")
     val novaKeyAlias = System.getenv("NOVA_KEY_ALIAS")
     val novaKeyPassword = System.getenv("NOVA_KEY_PASSWORD")
-    if (!novaKeystorePath.isNullOrBlank() &&
-        !novaKeystorePassword.isNullOrBlank() &&
-        !novaKeyAlias.isNullOrBlank() &&
-        !novaKeyPassword.isNullOrBlank()
+    if (!novaKeystorePath.isNullOrBlank() && !novaKeystorePassword.isNullOrBlank() &&
+        !novaKeyAlias.isNullOrBlank() && !novaKeyPassword.isNullOrBlank()
     ) {
         signingConfigs {
             create("novaStable") {
@@ -38,9 +33,7 @@ android {
             }
         }
         buildTypes {
-            getByName("debug") {
-                signingConfig = signingConfigs.getByName("novaStable")
-            }
+            getByName("debug") { signingConfig = signingConfigs.getByName("novaStable") }
         }
     }
 }
@@ -56,5 +49,3 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-rtsp:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
 }
-
-// Universal Player 1.10.72 — fetch update manifest from GitHub Contents API to avoid stale raw CDN responses.
