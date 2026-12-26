@@ -123,8 +123,8 @@ jobs:
           manifest = {
               "version": version,
               "versionCode": code,
-              "packageName": "com.manutech.universalplayer.clone",
-              "apkUrl": f"https://github.com/BDM012395/Ultimate-Player/releases/download/v{version}/Universal-Player.apk",
+              "packageName": "com.manutech.multiplayer",
+              "apkUrl": f"https://github.com/BDM012395/Ultimate-Player/releases/download/v{version}/MultiPlayer.apk",
               "releaseNotes": f"Universal Player v{version} update."
           }
           with open("latest.json", "w", encoding="utf-8") as f:
@@ -140,16 +140,16 @@ jobs:
           fi
 
       - name: Prepare release APK
-        run: cp stream-player/app/build/outputs/apk/debug/app-debug.apk Universal-Player.apk
+        run: cp stream-player/app/build/outputs/apk/debug/app-debug.apk MultiPlayer.apk
 
       - name: Publish latest APK release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.app_version.outputs.version }}
-          name: Universal Player v${{ steps.app_version.outputs.version }}
+          name: MultiPlayer v${{ steps.app_version.outputs.version }}
           make_latest: true
           generate_release_notes: true
-          files: Universal-Player.apk
+          files: MultiPlayer.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -157,7 +157,7 @@ jobs:
         if: always() && success()
         uses: actions/upload-artifact@v4
         with:
-          name: Universal-Stream-Player-APK
+          name: MultiPlayer-APK
           path: stream-player/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
