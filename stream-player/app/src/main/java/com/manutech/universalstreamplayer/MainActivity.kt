@@ -535,6 +535,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun privatePlaybackAdminRequest(endpoint: String, key: String, id: String, payload: JSONObject) {
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,120}"))) { "Invalid playback configuration ID." }
+        val base = endpoint.substringBefore("/v1/admin/catalog").trimEnd('/')
+        require(base.startsWith("https://")) { "Admin API must use HTTPS." }
+        val connection = (URL("$base/v1/admin/playback/$id").openConnection() as HttpURLConnection).apply {
+            requestMethod = "PUT"
+            instanceFollowRedirects = false
+            connectTimeout = 15000
+            readTimeout = 25000
+            setRequestProperty("Authorization", "Bearer $key")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Cache-Control", "no-store")
+            doOutput = true
+        }
+        try {
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val result = if (body.isBlank()) JSONObject() else JSONObject(body)
+            if (code !in 200..299 || !result.optBoolean("encrypted", false)) {
+                throw java.io.IOException(result.optString("error").ifBlank { "Private playback save failed (HTTP $code)." })
+            }
+        } finally { connection.disconnect() }
+    }
+
     private fun loadAdminCatalog(endpoint: String, key: String) {
         Toast.makeText(this, "Connecting to secure catalog...", Toast.LENGTH_SHORT).show()
         Thread {
@@ -702,44 +728,30 @@ class MainActivity : AppCompatActivity() {
                 dialog.setOnShowListener {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         val name = title.text.toString().trim()
+                        val rawPackage = fullPackage.text.toString().trim()
                         val urlText = stream.text.toString().trim()
-                        val parsed = Uri.parse(urlText)
+                        val headersText = headersJson.text.toString().trim()
+                        val drmText = drmJson.text.toString().trim()
+                        val headersObject = try { if (headersText.isBlank()) JSONObject() else JSONObject(headersText) }
+                            catch (_: Exception) { Toast.makeText(this, "Headers must be valid JSON object.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
+                        val drmObject = try { if (drmText.isBlank()) JSONObject() else JSONObject(drmText) }
+                            catch (_: Exception) { Toast.makeText(this, "DRM config must be valid JSON object.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
+                        val playback = try {
+                            if (rawPackage.startsWith("NOVA_PLAYBACK_V1:")) JSONObject(rawPackage.removePrefix("NOVA_PLAYBACK_V1:"))
+                            else JSONObject().put("url", urlText).put("headers", headersObject).put("drm", drmObject)
+                                .put("mimeType", mimeType.text.toString().trim())
+                            .also { if (it.optString("url").isBlank()) throw IllegalArgumentException("Stream URL is required (or paste a complete package).") }
+                        } catch (e: Exception) {
+                            Toast.makeText(this, e.message ?: "Invalid playback package.", Toast.LENGTH_LONG).show()
+                            return@setOnClickListener
+                        }
+                        val privateUrl = playback.optString("url").ifBlank { playback.optString("streamUrl") }
+                        val parsed = Uri.parse(privateUrl)
                         if (name.isBlank() || parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()) {
                             Toast.makeText(this, "Title and valid HTTP(S) URL are required.", Toast.LENGTH_LONG).show()
                             return@setOnClickListener
                         }
-                        val headersText = headersJson.text.toString().trim()
-                        val drmText = drmJson.text.toString().trim()
-                        val headersObject = try {
-                            if (headersText.isBlank()) null else JSONObject(headersText)
-                        } catch (_: Exception) {
-                            Toast.makeText(this, "Headers must be valid JSON object.", Toast.LENGTH_LONG).show()
-                            return@setOnClickListener
-                        }
-                        val drmObject = try {
-                            if (drmText.isBlank()) null else JSONObject(drmText)
-                        } catch (_: Exception) {
-                            Toast.makeText(this, "DRM config must be valid JSON object.", Toast.LENGTH_LONG).show()
-                            return@setOnClickListener
-                        }
-                        val forbiddenSecretFields = setOf("clearkey", "key", "keys", "contentkey", "password", "token", "authorization")
-                        if (headersObject?.keys()?.asSequence()?.any { it.lowercase() in forbiddenSecretFields } == true ||
-                            drmObject?.keys()?.asSequence()?.any { it.lowercase() in forbiddenSecretFields } == true) {
-                            Toast.makeText(this, "Do not publish keys, passwords, or private tokens in the public catalog.", Toast.LENGTH_LONG).show()
-                            return@setOnClickListener
-                        }
                         val targetId = arrayOf("movies", "videos", "series")[category.selectedItemPosition]
-                        if (editing != null && editing.first != targetId) {
-                            for (i in 0 until categories.length()) {
-                                val group = categories.optJSONObject(i) ?: continue
-                                if (group.optString("id") == editing.first) {
-                                    val old = group.optJSONArray("items") ?: JSONArray()
-                                    val kept = JSONArray()
-                                    for (j in 0 until old.length()) if (old.getJSONObject(j).optString("id") != editing.second.optString("id")) kept.put(old.getJSONObject(j))
-                                    group.put("items", kept)
-                                }
-                            }
-                        }
                         val target = (0 until categories.length()).mapNotNull { categories.optJSONObject(it) }
                             .firstOrNull { it.optString("id") == targetId }
                         if (target == null) {
@@ -747,18 +759,45 @@ class MainActivity : AppCompatActivity() {
                             return@setOnClickListener
                         }
                         val saved = editing?.second ?: JSONObject().put("id", "admin-" + java.util.UUID.randomUUID().toString())
-                        saved.put("title", name).put("streamUrl", urlText).put("url", urlText).put("enabled", true)
-                        val posterUrl = poster.text.toString().trim()
-                        if (posterUrl.isNotBlank()) saved.put("posterUrl", posterUrl) else saved.remove("posterUrl")
-                        val mimeText = mimeType.text.toString().trim()
-                        if (mimeText.isNotBlank()) saved.put("mimeType", mimeText) else saved.remove("mimeType")
-                        if (headersObject != null) saved.put("headers", headersObject) else saved.remove("headers")
-                        if (drmObject != null) saved.put("drm", drmObject) else saved.remove("drm")
-                        if (editing == null || editing.first != targetId) {
-                            target.put("items", (target.optJSONArray("items") ?: JSONArray()).put(saved))
-                        }
-                        dialog.dismiss()
-                        refresh()
+                        val configId = saved.optString("playbackConfigId").ifBlank { saved.optString("id") }
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "SAVING…"
+                        Thread {
+                            try {
+                                privatePlaybackAdminRequest(endpoint, key, configId, playback)
+                                runOnUiThread {
+                                    saved.put("title", name).put("playbackConfigId", configId).put("enabled", true)
+                                    saved.remove("streamUrl"); saved.remove("url"); saved.remove("uri")
+                                    saved.remove("playbackPackage"); saved.remove("package")
+                                    saved.remove("headers"); saved.remove("drm"); saved.remove("clearKey"); saved.remove("mimeType")
+                                    val posterUrl = poster.text.toString().trim()
+                                    if (posterUrl.isNotBlank()) saved.put("posterUrl", posterUrl) else saved.remove("posterUrl")
+                                    if (editing != null && editing.first != targetId) {
+                                        for (i in 0 until categories.length()) {
+                                            val group = categories.optJSONObject(i) ?: continue
+                                            if (group.optString("id") == editing.first) {
+                                                val old = group.optJSONArray("items") ?: JSONArray()
+                                                val kept = JSONArray()
+                                                for (j in 0 until old.length()) if (old.getJSONObject(j).optString("id") != saved.optString("id")) kept.put(old.getJSONObject(j))
+                                                group.put("items", kept)
+                                            }
+                                        }
+                                    }
+                                    if (editing == null || editing.first != targetId) target.put("items", (target.optJSONArray("items") ?: JSONArray()).put(saved))
+                                    dialog.dismiss()
+                                    Toast.makeText(this, "Private playback package encrypted and saved. Press PUBLISH to update catalog.", Toast.LENGTH_LONG).show()
+                                    refresh()
+                                }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "SAVE"
+                                    AlertDialog.Builder(this).setTitle("Private save failed")
+                                        .setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show()
+                                }
+                            }
+                        }.start()
+
                     }
                 }
             }.show()
