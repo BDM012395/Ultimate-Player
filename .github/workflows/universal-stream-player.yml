@@ -110,7 +110,6 @@ jobs:
         run: cp stream-player/app/build/outputs/apk/debug/app-debug.apk Universal-Player.apk
 
       - name: Publish latest APK release
-        if: steps.signing.outputs.stable == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.app_version.outputs.version }}
