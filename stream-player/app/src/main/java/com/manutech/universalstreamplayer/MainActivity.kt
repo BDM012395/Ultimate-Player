@@ -607,7 +607,8 @@ class MainActivity : AppCompatActivity() {
                 for (j in 0 until items.length()) rows.add(group.optString("id") to items.getJSONObject(j))
             }
             val labels = rows.map { (category, item) ->
-                (if (item.optBoolean("enabled", true)) "● " else "○ ") +
+                val enabled = item.optBoolean("enabled", true)
+                (if (enabled) "🟢 ENABLED  ·  " else "🔴 DISABLED  ·  ") +
                     item.optString("title") + "  ·  " + categoryTitle(category)
             }.toTypedArray()
             AlertDialog.Builder(this)
@@ -630,13 +631,15 @@ class MainActivity : AppCompatActivity() {
         endpoint: String, key: String, catalog: JSONObject, categories: JSONArray,
         category: String, item: JSONObject, refresh: () -> Unit
     ) {
+        val currentlyEnabled = item.optBoolean("enabled", true)
+        val toggleLabel = if (currentlyEnabled) "🔴 DISABLE LINK  ·  CURRENTLY ENABLED" else "🟢 ENABLE LINK  ·  CURRENTLY DISABLED"
         AlertDialog.Builder(this)
-            .setTitle(item.optString("title"))
-            .setItems(arrayOf("Edit link", "Enable / Disable", "Delete link")) { _, which ->
+            .setTitle(item.optString("title") + if (currentlyEnabled) "  ·  ENABLED" else "  ·  DISABLED")
+            .setItems(arrayOf("Edit link", toggleLabel, "Delete link")) { _, which ->
                 when (which) {
                     0 -> showAdminItemForm(endpoint, key, catalog, categories, category to item, refresh)
                     1 -> {
-                        item.put("enabled", !item.optBoolean("enabled", true))
+                        item.put("enabled", !currentlyEnabled)
                         refresh()
                     }
                     2 -> AlertDialog.Builder(this).setTitle("Delete this link?")
