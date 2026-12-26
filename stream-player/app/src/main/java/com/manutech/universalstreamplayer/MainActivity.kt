@@ -2149,7 +2149,14 @@ class MainActivity : AppCompatActivity() {
                     isClickable = true; isFocusable = true
                     setOnClickListener {
                         dialog.dismiss()
-                        showRemoteMediaDetails(entry)
+                        if (BuildConfig.FLAVOR == "user") {
+                            stopPreviousPlaybackForIncomingLink()
+                            setPlayerOnlyVisible(true)
+                            if (entry.isPlaylist) loadPlaylistUrl(entry.streamUrl)
+                            else playSavedStream(entry.playbackValue, entry.title)
+                        } else {
+                            showRemoteMediaDetails(entry)
+                        }
                     }
                 }
                 val poster = ImageView(this).apply {
