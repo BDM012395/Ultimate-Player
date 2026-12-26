@@ -9,14 +9,8 @@ android {
         applicationId = "com.manutech.universalplayer.clone"
         minSdk = 23
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7"
-    }
-    buildFeatures { buildConfig = true }
-    flavorDimensions += "edition"
-    productFlavors {
-        create("admin") { dimension = "edition"; resValue("string", "app_name", "Universal Player Admin") }
-        create("user") { dimension = "edition"; applicationIdSuffix = ".user"; resValue("string", "app_name", "Universal Player") }
+        versionCode = 6
+        versionName = "0.6"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
