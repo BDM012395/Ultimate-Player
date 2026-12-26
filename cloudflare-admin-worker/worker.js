@@ -63,11 +63,14 @@ function validatePackage(input) {
 function stripPrivateFields(input) {
   const catalog = JSON.parse(JSON.stringify(input));
   for (const group of catalog.categories || []) for (const item of group.items || []) {
-    // Legacy stream details are never allowed in the public catalog.
-    delete item.streamUrl; delete item.url; delete item.uri;
-    delete item.playbackPackage; delete item.package;
-    delete item.headers; delete item.drm; delete item.clearKey; delete item.mimeType;
-    if (item.playbackConfigId) item.playbackConfigId = String(item.playbackConfigId);
+    // New private records expose only a stable reference. Keep legacy items
+    // untouched until they are migrated, so existing catalog playback survives.
+    if (item.playbackConfigId) {
+      delete item.streamUrl; delete item.url; delete item.uri;
+      delete item.playbackPackage; delete item.package;
+      delete item.headers; delete item.drm; delete item.clearKey; delete item.mimeType;
+      item.playbackConfigId = String(item.playbackConfigId);
+    }
   }
   return catalog;
 }
