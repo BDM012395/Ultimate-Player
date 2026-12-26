@@ -1,0 +1,7 @@
+{
+  "version": "0.7.1",
+  "versionCode": 8,
+  "packageName": "com.manutech.universalplayer.clone",
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.1/Universal-Player-v0.7.1.apk",
+  "releaseNotes": "Fixed dedicated updater: this app now checks and downloads only Universal Player releases from its own repository. No old 1.10.x or CloudStream Advanced APKs."
+}
