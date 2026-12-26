@@ -123,8 +123,7 @@ export default {
     const playbackMatch=path.match(/^\/v1\/playback\/([A-Za-z0-9_-]{1,120})$/);
     const adminPlaybackMatch=path.match(/^\/v1\/admin\/playback\/([A-Za-z0-9_-]{1,120})$/);
     if(playbackMatch && request.method==="GET") {
-      // Private playback packages contain provider credentials/content keys.
-      // Never decrypt or return them to an unauthenticated caller.
+      // Admin-only endpoint retained for trusted administration tools.
       if(!authorized(request,env)) return json({error:"Unauthorized"},401);
       if(!env.KV) return json({error:"KV binding is not configured."},503);
       try {
@@ -132,6 +131,24 @@ export default {
         if(!record) return json({error:"Playback configuration not found."},404);
         const playback=await decryptPackage(env,record);
         return json({id:playbackMatch[1],playback});
+      } catch(error) { return json({error:String(error.message||error)},500); }
+    }
+    const viewerMatch=path.match(/^\\/v1\\/viewer\\/playback\\/([A-Za-z0-9_-]{1,120})$/);
+    if(viewerMatch && request.method==="GET") {
+      // Viewer access is limited to entries currently published and enabled in the public catalog.
+      // No Admin API key is exposed to end users; unpublished/disabled IDs are denied.
+      if(!env.KV) return json({error:"KV binding is not configured."},503);
+      try {
+        const catalogResponse=await fetch("https://raw.githubusercontent.com/BDM012395/Universal-Player-Updates/main/media-catalog/catalog.json",{cf:{cacheTtl:0,cacheEverything:false}});
+        if(!catalogResponse.ok) return json({error:"Published catalog is unavailable."},503);
+        const catalog=await catalogResponse.json();
+        const id=viewerMatch[1];
+        const published=(catalog.categories||[]).some(group=>(group.items||[]).some(item=>item && item.enabled!==false && String(item.playbackConfigId||"")===id));
+        if(!published) return json({error:"This channel is not currently published or enabled."},404);
+        const record=await env.KV.get("playback:"+id,"json");
+        if(!record) return json({error:"Playback configuration not found."},404);
+        const playback=await decryptPackage(env,record);
+        return json({id,playback},{headers:{"cache-control":"no-store"}});
       } catch(error) { return json({error:String(error.message||error)},500); }
     }
     if(adminPlaybackMatch && ["PUT","DELETE"].includes(request.method)) {
