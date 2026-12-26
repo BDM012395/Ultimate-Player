@@ -2095,60 +2095,82 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMediaCategories() {
         loadCachedMediaCatalog()
-        // Show cached categories immediately; refresh continues in the background.
-        refreshRemoteMediaCatalog()
         val panel = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(18), dp(18), dp(18), dp(12))
-                setBackgroundColor(0xFF101722.toInt())
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(12))
+            setBackgroundColor(0xFF101722.toInt())
+        }
+        panel.addView(TextView(this).apply {
+            text = "MOVIES & ENTERTAINMENT"
+            textSize = 19f
+            setTextColor(0xFFFFFFFF.toInt())
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(4), dp(4), dp(4), dp(14))
+        })
+        val dialog = Dialog(this)
+        val countLabels = linkedMapOf<String, TextView>()
+        fun categoryCard(label: String, subtitle: String, category: String, symbol: String) {
+            val count = remoteMediaEntries.count { it.category == category }
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(17), dp(14), dp(17))
+                setBackgroundColor(0xFF202B3A.toInt())
+                isClickable = true
+                isFocusable = true
             }
-            panel.addView(TextView(this).apply {
-                text = "MOVIES & ENTERTAINMENT"
-                textSize = 19f
-                setTextColor(0xFFFFFFFF.toInt())
+            card.addView(TextView(this).apply {
+                text = symbol; textSize = 27f; setTextColor(0xFF21D18B.toInt())
+                gravity = android.view.Gravity.CENTER; width = dp(48)
+            })
+            val textColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            textColumn.addView(TextView(this).apply {
+                text = label; textSize = 16f; setTextColor(0xFFFFFFFF.toInt())
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setPadding(dp(4), dp(4), dp(4), dp(14))
             })
-            val dialog = Dialog(this)
-            fun categoryCard(label: String, subtitle: String, category: String, symbol: String) {
-                val count = remoteMediaEntries.count { it.category == category }
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    setPadding(dp(16), dp(17), dp(14), dp(17))
-                    setBackgroundColor(0xFF202B3A.toInt())
-                    isClickable = true
-                    isFocusable = true
-                }
-                card.addView(TextView(this).apply {
-                    text = symbol; textSize = 27f; setTextColor(0xFF21D18B.toInt())
-                    gravity = android.view.Gravity.CENTER; width = dp(48)
-                })
-                val textColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                textColumn.addView(TextView(this).apply {
-                    text = label; textSize = 16f; setTextColor(0xFFFFFFFF.toInt())
-                    setTypeface(null, android.graphics.Typeface.BOLD)
-                })
-                textColumn.addView(TextView(this).apply {
-                    text = subtitle + "  •  " + count + " items"; textSize = 11f; setTextColor(0xFF9EADBF.toInt())
-                    setPadding(0, dp(3), 0, 0)
-                })
-                card.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
-                card.addView(TextView(this).apply { text = "›"; textSize = 28f; setTextColor(0xFF9EADBF.toInt()) })
-                card.setOnClickListener { dialog.dismiss(); showRemoteMediaGrid(category) }
-                panel.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+            val countLabel = TextView(this).apply {
+                text = "$subtitle  •  $count items"; textSize = 11f; setTextColor(0xFF9EADBF.toInt())
+                setPadding(0, dp(3), 0, 0)
             }
-            categoryCard("Movies", "Films and cinema", "Movies", "▶")
-            categoryCard("Live TV & Sports", "Live channels and sports", "Live TV & Sports", "🏏")
-            categoryCard("Series", "Seasons and episodes", "Series", "▤")
-            panel.addView(TextView(this).apply {
-                text = "Online catalog refreshes automatically when this section opens. New entries can be published without an APK update."
-                textSize = 11f; setTextColor(0xFF9EADBF.toInt()); setPadding(dp(4), dp(6), dp(4), dp(8))
-            })
-            dialog.setContentView(panel)
-            dialog.show()
-            dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            countLabels[category] = countLabel
+            textColumn.addView(countLabel)
+            card.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(TextView(this).apply { text = "›"; textSize = 28f; setTextColor(0xFF9EADBF.toInt()) })
+            card.setOnClickListener {
+                dialog.dismiss()
+                showRemoteMediaGrid(category)
+            }
+            panel.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }
+        categoryCard("Movies", "Films and cinema", "Movies", "▶")
+        categoryCard("Live TV & Sports", "Live channels and sports", "Live TV & Sports", "🏏")
+        categoryCard("Series", "Seasons and episodes", "Series", "▤")
+        val refreshLabel = TextView(this).apply {
+            text = "Refreshing online catalog…"
+            textSize = 11f; setTextColor(0xFF9EADBF.toInt()); setPadding(dp(4), dp(6), dp(4), dp(8))
+        }
+        panel.addView(refreshLabel)
+        dialog.setContentView(panel)
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(), -2)
+
+        // Refresh after rendering cached data, then update the visible counts.
+        // Previously the network refresh completed silently after the dialog had
+        // already captured stale counts, making newly published items appear absent.
+        refreshRemoteMediaCatalog {
+            if (isFinishing || isDestroyed) return@refreshRemoteMediaCatalog
+            countLabels.forEach { (category, labelView) ->
+                val count = remoteMediaEntries.count { it.category == category }
+                val subtitle = when (category) {
+                    "Movies" -> "Films and cinema"
+                    "Live TV & Sports" -> "Live channels and sports"
+                    else -> "Seasons and episodes"
+                }
+                labelView.text = "$subtitle  •  $count items"
+            }
+            refreshLabel.text = "Online catalog refreshed."
+        }
     }
 
     private fun showRemoteMediaGrid(category: String) {
