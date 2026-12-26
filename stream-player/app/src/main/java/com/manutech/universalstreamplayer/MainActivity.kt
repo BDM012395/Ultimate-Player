@@ -575,12 +575,12 @@ class MainActivity : AppCompatActivity() {
     private fun downloadAndInstallUpdate(apkUrl: String, button: Button, statusView: TextView) {
         button.isEnabled = false
         button.text = "DOWNLOADING..."
-        statusView.append("\\nDownloading update inside Ultimate Player Admin...")
+        statusView.append("\\nDownloading update inside Ultimate Player...")
         Thread {
             var connection: HttpURLConnection? = null
             try {
                 val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
-                val apkFile = java.io.File(updatesDir, "Universal-Player-update.apk")
+                val apkFile = java.io.File(updatesDir, "Ultimate-Player-update.apk")
                 connection = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = true
@@ -652,7 +652,7 @@ class MainActivity : AppCompatActivity() {
             isClickable = true
         }
         splash.addView(ImageView(this).apply { setImageResource(R.drawable.nova_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dpSplash(148), dpSplash(148)))
-        splash.addView(TextView(this).apply { text = "ULTIMATE PLAYER ADMIN"; textSize = 25f; letterSpacing = 0.10f; gravity = android.view.Gravity.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(-1); setPadding(0, dpSplash(22), 0, dpSplash(10)) })
+        splash.addView(TextView(this).apply { text = "ULTIMATE PLAYER"; textSize = 25f; letterSpacing = 0.10f; gravity = android.view.Gravity.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(-1); setPadding(0, dpSplash(22), 0, dpSplash(10)) })
         val made = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER }
         made.addView(TextView(this).apply { text = "MADE WITH "; textSize = 13f; setTextColor(0xFFE7EDF9.toInt()) })
         made.addView(TextView(this).apply { text = "♥"; textSize = 19f; setTextColor(0xFFFF304F.toInt()) })
@@ -933,7 +933,7 @@ class MainActivity : AppCompatActivity() {
             setSingleLine(true)
         }
         val linkInput = EditText(this).apply {
-            hint = "Stream URL या Ultimate Player Admin Playback Package paste करें"
+            hint = "Stream URL या Ultimate Player Playback Package paste करें"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             minLines = 2
             maxLines = 5
@@ -1624,7 +1624,7 @@ class MainActivity : AppCompatActivity() {
     private val remoteMediaEntries = mutableListOf<RemoteMediaEntry>()
     private val mediaCatalogPrefs by lazy { getSharedPreferences("universal_media_catalog", MODE_PRIVATE) }
     private val mediaCatalogApiUrl = "https://raw.githubusercontent.com/BDM012395/Universal-Player-Updates/main/media-catalog/catalog.json"
-    private val privatePlaybackApiBase = "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev"
+    private val viewerPlaybackApiBase = "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev"
 
     private fun mediaPlaybackValue(item: JSONObject, streamUrl: String): String {
         val explicitPackage = item.optString("playbackPackage").trim()
@@ -2672,7 +2672,7 @@ class MainActivity : AppCompatActivity() {
         Thread {
             try {
                 require(configId.matches(Regex("[A-Za-z0-9_-]{1,120}"))) { "Invalid playback configuration ID." }
-                val connection = (URL("$privatePlaybackApiBase/v1/viewer/playback/$configId").openConnection() as HttpURLConnection).apply {
+                val connection = (URL("$viewerPlaybackApiBase/v1/viewer/playback/$configId").openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = false
                     connectTimeout = 15000
@@ -2710,7 +2710,7 @@ class MainActivity : AppCompatActivity() {
     private fun playSavedStream(savedValue: String, displayTitle: String? = null) {
         val parsed = parseStreamInput(savedValue)
         // Catalog playback should use its own DRM license URL first, then the
-        // manifest URL, and finally the Admin player's saved authorized license URL.
+        // manifest URL, and finally the saved authorized license URL.
         play(Uri.parse(parsed.manifestUrl), parsed.mimeType, parsed.headers, parsed.clearKey, displayTitle,
             incomingDrmInfo = parsed.drmInfo, allowSavedLicenseFallback = true)
     }
@@ -3295,7 +3295,7 @@ class MainActivity : AppCompatActivity() {
             .put("clearKey", currentPlaybackClearKey)
         val clipboardText = "NOVA_PLAYBACK_V1:" + payload.toString()
         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Ultimate Player Admin playback package", clipboardText))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Ultimate Player playback package", clipboardText))
         val details = buildList {
             add("Video URL")
             if (currentPlaybackHeaders.isNotEmpty()) add("request headers")
