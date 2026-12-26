@@ -455,8 +455,6 @@ class MainActivity : AppCompatActivity() {
         item("App Updates & About", "App version, latest APK and update information") { showAboutScreen() }
         item("ADMIN CATALOG", "Owner-only online media catalog manager") { showCatalogAdmin() }
         if (getSharedPreferences("catalog_admin_settings", MODE_PRIVATE).contains("encrypted_admin_key")) item("ADMIN LOGOUT", "Remove saved admin access") { confirmAdminLogout() }
-        item("IPTV", "Live channel categories") { showIptvCategories() }
-        item("Live Sports", "Sports library") { showLibrary("Live Sports") }
         drawer.setContentView(panel)
         drawer.window?.let { window ->
             window.setBackgroundDrawableResource(android.R.color.transparent)
@@ -2203,7 +2201,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRemoteMediaGrid(category: String) {
-        val entries = remoteMediaEntries.filter { it.category == category }
+        val catalogEntries = remoteMediaEntries.filter { it.category == category }
+        // Merge the legacy online Live Sports playlist into the single Live TV & Sports destination.
+        // Catalog-backed sports are already present above, so exclude their mirror library rows.
+        val legacySportsEntries = if (category == "Live TV & Sports") {
+            libraryEntries.filter { it.category == "Live Sports" && it.logo != "__remote_media_sports__" }
+                .mapIndexed { index, item ->
+                    RemoteMediaEntry(
+                        id = "legacy-sports-$index",
+                        title = item.title,
+                        category = "Live TV & Sports",
+                        streamUrl = item.uri,
+                        language = item.language,
+                        playbackValue = item.uri,
+                        isPlaylist = item.isPlaylist
+                    )
+                }
+        } else emptyList()
+        val entries = (catalogEntries + legacySportsEntries).distinctBy {
+            (it.title.trim().lowercase() + "|" + it.playbackValue.trim())
+        }
         val dialog = Dialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
