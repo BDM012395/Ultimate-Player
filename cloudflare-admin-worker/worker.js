@@ -25,6 +25,16 @@ function json(data, status = 200) {
   });
 }
 
+function encodeBase64Utf8(value) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
 function validateCatalog(input) {
   if (!input || input.schemaVersion !== 1 || !Array.isArray(input.categories)) {
     throw new Error("Catalog must use schemaVersion 1 and a categories array.");
@@ -103,11 +113,11 @@ export default {
         const incoming = await request.json();
         validateCatalog(incoming);
         const current = await githubRequest(env, "GET");
-        const content = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({
+        const content = encodeBase64Utf8(JSON.stringify({
           ...incoming,
           catalogVersion: Number(incoming.catalogVersion || 0) + 1,
           updatedAt: new Date().toISOString().slice(0, 10),
-        }, null, 2) + "\n")));
+        }, null, 2) + "\n");
         const saved = await githubRequest(env, "PUT", {
           message: "Admin: publish media catalog",
           content,
