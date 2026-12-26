@@ -2137,8 +2137,13 @@ class MainActivity : AppCompatActivity() {
             card.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
             card.addView(TextView(this).apply { text = "›"; textSize = 28f; setTextColor(0xFF9EADBF.toInt()) })
             card.setOnClickListener {
-                dialog.dismiss()
-                showRemoteMediaGrid(category)
+                // A category may be tapped before the background refresh finishes.
+                // Fetch once more and open the grid only after fresh entries are loaded.
+                card.isEnabled = false
+                refreshRemoteMediaCatalog {
+                    dialog.dismiss()
+                    showRemoteMediaGrid(category)
+                }
             }
             panel.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         }
