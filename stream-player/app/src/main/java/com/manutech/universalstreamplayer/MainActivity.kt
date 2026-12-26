@@ -120,7 +120,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        configureEditionUi()
         runCatching { Class.forName("com.lagradost.cloudstream3.UnifiedExtensionRuntimeBootstrap").getMethod("initialize", android.app.Activity::class.java).invoke(null, this) }.onFailure { android.util.Log.e("UnifiedExtensions", "Runtime bootstrap failed", it) }
         rootFrame = findViewById(R.id.root_frame)
         rootContent = findViewById(R.id.root_content)
@@ -409,21 +408,6 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun configureEditionUi() {
-        if (BuildConfig.FLAVOR != "user") return
-        // Public edition is a read-only viewer: no local publishing, playlist import,
-        // provider source management, or manual DRM configuration is exposed.
-        listOf(
-            R.id.local_library_heading,
-            R.id.local_library_description,
-            R.id.add_link_button,
-            R.id.import_actions_row,
-            R.id.advanced_heading,
-            R.id.drm_button
-        ).forEach { id -> findViewById<View>(id)?.visibility = View.GONE }
-        findViewById<TextView>(R.id.header_subtitle)?.text = "MOVIES • VIDEOS • SERIES"
-    }
-
     private fun showAppDrawer() {
         val drawer = Dialog(this)
         val panel = LinearLayout(this).apply {
@@ -450,14 +434,14 @@ class MainActivity : AppCompatActivity() {
             text = "UNIVERSAL PLAYER"; textSize = 19f; setTextColor(0xFF21D18B.toInt()); setPadding(12, 0, 0, 20)
         })
         item("Home", "Back to the main screen") { rootScroll.smoothScrollTo(0, 0) }
-        if (BuildConfig.FLAVOR != "user") item("Extensions & Sources", "CloudStream repositories and installed extensions") {
+        item("Extensions & Sources", "CloudStream repositories and installed extensions") {
             startActivity(android.content.Intent().setClassName(packageName, "com.lagradost.cloudstream3.UnifiedExtensionsActivity"))
         }
         item("Settings", "App language, audio, subtitles, downloads, storage and more") {
             startActivity(android.content.Intent(this, PlayerSettingsActivity::class.java))
         }
         item("App Updates & About", "App version, latest APK and update information") { showAboutScreen() }
-        if (BuildConfig.FLAVOR != "user") item("ADMIN CATALOG", "Owner-only online media catalog manager") { showCatalogAdmin() }
+        item("ADMIN CATALOG", "Owner-only online media catalog manager") { showCatalogAdmin() }
         item("IPTV", "Live channel categories") { showIptvCategories() }
         item("Live Sports", "Sports library") { showLibrary("Live Sports") }
         drawer.setContentView(panel)
@@ -2149,14 +2133,7 @@ class MainActivity : AppCompatActivity() {
                     isClickable = true; isFocusable = true
                     setOnClickListener {
                         dialog.dismiss()
-                        if (BuildConfig.FLAVOR == "user") {
-                            stopPreviousPlaybackForIncomingLink()
-                            setPlayerOnlyVisible(true)
-                            if (entry.isPlaylist) loadPlaylistUrl(entry.streamUrl)
-                            else playSavedStream(entry.playbackValue, entry.title)
-                        } else {
-                            showRemoteMediaDetails(entry)
-                        }
+                        showRemoteMediaDetails(entry)
                     }
                 }
                 val poster = ImageView(this).apply {
