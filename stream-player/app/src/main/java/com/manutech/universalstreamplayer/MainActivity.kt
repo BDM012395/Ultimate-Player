@@ -1894,12 +1894,14 @@ class MainActivity : AppCompatActivity() {
         val cast: String = "",
         val language: String = "",
         val playbackValue: String = streamUrl,
-        val isPlaylist: Boolean = false
+        val isPlaylist: Boolean = false,
+        val playbackConfigId: String = ""
     )
 
     private val remoteMediaEntries = mutableListOf<RemoteMediaEntry>()
     private val mediaCatalogPrefs by lazy { getSharedPreferences("universal_media_catalog", MODE_PRIVATE) }
     private val mediaCatalogApiUrl = "https://universal-player-media-catalog.veersingh-dhaked93.workers.dev/v1/media-catalog"
+    private val privatePlaybackApiBase = "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev"
 
     private fun mediaPlaybackValue(item: JSONObject, streamUrl: String): String {
         val explicitPackage = item.optString("playbackPackage").trim()
@@ -1962,8 +1964,10 @@ class MainActivity : AppCompatActivity() {
                         val streamUrl = item.optString("streamUrl").trim()
                             .ifBlank { item.optString("url").trim() }
                             .ifBlank { item.optString("uri").trim() }
+                        val playbackConfigId = item.optString("playbackConfigId").trim()
                         val parsed = Uri.parse(streamUrl)
-                        if (title.isBlank() || parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()) continue
+                        val hasPrivateConfig = playbackConfigId.isNotBlank()
+                        if (title.isBlank() || (!hasPrivateConfig && (parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()))) continue
                         loaded.add(RemoteMediaEntry(
                             item.optString("id", categoryId + "-" + j),
                             title, category, streamUrl,
@@ -1979,7 +1983,8 @@ class MainActivity : AppCompatActivity() {
                             item.optString("cast").trim(),
                             item.optString("language").trim(),
                             mediaPlaybackValue(item, streamUrl),
-                            item.optBoolean("playlist", false)
+                            item.optBoolean("playlist", false),
+                            playbackConfigId
                         ))
                     }
                 }
@@ -2031,14 +2036,15 @@ class MainActivity : AppCompatActivity() {
                     val stream = item.optString("streamUrl").trim()
                         .ifBlank { item.optString("url").trim() }
                         .ifBlank { item.optString("uri").trim() }
+                    val playbackConfigId = item.optString("playbackConfigId").trim()
                     val parsed = Uri.parse(stream)
-                    if (item.optString("title").isBlank() || parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()) continue
+                    if (item.optString("title").isBlank() || (playbackConfigId.isBlank() && (parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()))) continue
                     remoteMediaEntries.add(RemoteMediaEntry(
                         item.optString("id", id + "-" + j), item.optString("title"), category, stream,
                         item.optString("posterUrl").ifBlank { item.optString("imageUrl") }.ifBlank { item.optString("thumbnailUrl") }, item.optString("year"), item.optString("rating"), item.optString("description"),
                         item.optString("season"), item.optString("episode"), item.optString("episodeTitle"),
                         item.optString("genre"), item.optString("director"), item.optString("cast"), item.optString("language"),
-                        mediaPlaybackValue(item, stream), item.optBoolean("playlist", false)
+                        mediaPlaybackValue(item, stream), item.optBoolean("playlist", false), playbackConfigId
                     ))
                 }
             }
@@ -2312,7 +2318,8 @@ class MainActivity : AppCompatActivity() {
                 detailDialog.dismiss()
                 stopPreviousPlaybackForIncomingLink()
                 setPlayerOnlyVisible(true)
-                if (entry.isPlaylist) loadPlaylistUrl(entry.streamUrl)
+                if (entry.playbackConfigId.isNotBlank()) fetchAndPlayPrivatePackage(entry.playbackConfigId, entry.title)
+                else if (entry.isPlaylist) loadPlaylistUrl(entry.streamUrl)
                 else playSavedStream(entry.playbackValue, entry.title)
             }
         }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -2888,6 +2895,46 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return ParsedStreamInput(manifestUrl, headers, clearKeyText)
+    }
+
+    private fun fetchAndPlayPrivatePackage(configId: String, title: String) {
+        status.text = "सुरक्षित Playback Package लोड हो रहा है…"
+        Thread {
+            try {
+                require(configId.matches(Regex("[A-Za-z0-9_-]{1,120}"))) { "Invalid playback configuration ID." }
+                val connection = (URL("$privatePlaybackApiBase/v1/playback/$configId").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 15000
+                    readTimeout = 25000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Cache-Control", "no-store")
+                }
+                val code = connection.responseCode
+                val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                connection.disconnect()
+                if (code !in 200..299) {
+                    val error = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
+                    throw java.io.IOException(error.ifBlank { "Playback API HTTP $code" })
+                }
+                val root = JSONObject(body)
+                val playback = root.optJSONObject("playback") ?: throw IllegalStateException("Playback package missing.")
+                val value = "NOVA_PLAYBACK_V1:" + playback.toString()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        try { playSavedStream(value, title) }
+                        catch (e: Exception) { status.text = "Playback package error: ${e.message}" }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "Private playback error: ${e.message}"
+                        Toast.makeText(this, "Playback configuration लोड नहीं हुई: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun playSavedStream(savedValue: String, displayTitle: String? = null) {
