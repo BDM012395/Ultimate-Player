@@ -58,7 +58,7 @@ jobs:
             echo "Stable signing configured."
           else
             echo "stable=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets missing; APK will be CI-only and will not be published."
+            echo "Signing secrets missing; refusing to publish an APK that cannot update prior installs."
           fi
 
       - name: Build debug APK
@@ -93,8 +93,12 @@ jobs:
             test "$KEYSTORE_SHA" = "$APK_SHA"
             echo "APK signer matches the configured NOVA keystore certificate."
           else
-            echo "Stable signing secrets missing; keeping debug-signed APK for CI artifact only."
+            echo "::error::Stable signing secrets are required for a safe update release."
+            exit 1
           fi
+
+      - name: Require stable signing before release
+        run: test "${{ steps.signing.outputs.stable }}" = "true"
 
       - name: Read app version
         id: app_version
@@ -128,6 +132,3 @@ jobs:
           path: stream-player/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
-# Build after repository manager Kotlin callback fix.
-
-# Rebuild after UI callback naming correction.
