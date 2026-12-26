@@ -17,7 +17,9 @@ Deploy `worker.js` as a separate Worker (do not replace the existing `universal-
 
 - `GET /v1/admin/catalog` — returns the current JSON catalog.
 - `PUT /v1/admin/catalog` — validates and publishes a complete schemaVersion 1 catalog.
-- Both require `Authorization: Bearer <ADMIN_API_KEY>`.
+- `PUT /v1/admin/playback/:id` — encrypts and stores a private playback package.
+- `GET /v1/playback/:id` — decrypts and returns a package only after `Authorization: Bearer <ADMIN_API_KEY>` succeeds.
+- All catalog and private playback operations require `Authorization: Bearer <ADMIN_API_KEY>`. Never expose this key in a public APK or public repository.
 
 The Worker preserves the existing three category IDs: `movies`, `videos`, and `series`. Items require `id`, `title`, and an HTTP(S) stream URL in `streamUrl`, `url`, or `uri`. Existing optional playback metadata fields are retained when supplied.
 
@@ -27,3 +29,8 @@ The Worker preserves the existing three category IDs: `movies`, `videos`, and `s
 - The Android Admin UI must ask the owner for the admin key at runtime and send it only over HTTPS. For production, store it using Android Keystore-backed encryption and provide a logout/clear-credentials action.
 - Deploy and test this Worker before enabling Publish in the Android app.
 - This Worker is additive. The existing public read Worker and User APK remain unchanged.
+
+
+## Private playback access change
+
+Private playback GET now requires the same admin bearer key as package upload. The owner-only Admin APK prompts for the key when a private catalog item is played and sends it over HTTPS; the key is not saved in the app. This protects encrypted KV records from unauthenticated retrieval, but it is an owner/admin access model, not a public-user entitlement system. Do not ship the admin key in a separate public User APK. A future public app needs a real user-authentication/authorization service and short-lived playback grants.
