@@ -115,6 +115,9 @@ export default {
     const playbackMatch=path.match(/^\/v1\/playback\/([A-Za-z0-9_-]{1,120})$/);
     const adminPlaybackMatch=path.match(/^\/v1\/admin\/playback\/([A-Za-z0-9_-]{1,120})$/);
     if(playbackMatch && request.method==="GET") {
+      // Private playback packages contain provider credentials/content keys.
+      // Never decrypt or return them to an unauthenticated caller.
+      if(!authorized(request,env)) return json({error:"Unauthorized"},401);
       if(!env.KV) return json({error:"KV binding is not configured."},503);
       try {
         const record=await env.KV.get("playback:"+playbackMatch[1],"json");
