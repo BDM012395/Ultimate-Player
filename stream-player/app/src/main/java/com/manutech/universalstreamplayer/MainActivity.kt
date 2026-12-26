@@ -1942,7 +1942,7 @@ class MainActivity : AppCompatActivity() {
 
     private val remoteMediaEntries = mutableListOf<RemoteMediaEntry>()
     private val mediaCatalogPrefs by lazy { getSharedPreferences("universal_media_catalog", MODE_PRIVATE) }
-    private val mediaCatalogApiUrl = "https://universal-player-media-catalog.veersingh-dhaked93.workers.dev/v1/media-catalog"
+    private val mediaCatalogApiUrl = "https://raw.githubusercontent.com/BDM012395/Universal-Player-Updates/main/media-catalog/catalog.json"
     private val privatePlaybackApiBase = "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev"
 
     private fun mediaPlaybackValue(item: JSONObject, streamUrl: String): String {
@@ -1961,9 +1961,11 @@ class MainActivity : AppCompatActivity() {
     private fun refreshRemoteMediaCatalog(onComplete: (() -> Unit)? = null) {
         Thread {
             try {
-                val connection = java.net.URL(mediaCatalogApiUrl).openConnection()
+                val catalogUrl = mediaCatalogApiUrl + "?refresh=" + System.currentTimeMillis()
+                val connection = java.net.URL(catalogUrl).openConnection()
                 connection.useCaches = false
-                connection.setRequestProperty("Cache-Control", "no-cache")
+                connection.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                connection.setRequestProperty("Pragma", "no-cache")
                 connection.connectTimeout = 12000
                 connection.readTimeout = 18000
                 val root = JSONObject(connection.getInputStream().bufferedReader().use { it.readText() })
