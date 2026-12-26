@@ -615,7 +615,7 @@ class MainActivity : AppCompatActivity() {
         val title = EditText(this).apply { hint = "Title"; setText(editing?.second?.optString("title") ?: "") }
         val stream = EditText(this).apply {
             hint = "Stream URL (https://...)"
-            setText(editing?.second?.optString("streamUrl")?.ifBlank { editing.second.optString("url") } ?: "")
+            setText(editing?.second?.let { it.optString("streamUrl").ifBlank { it.optString("url") } } ?: "")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
         val poster = EditText(this).apply { hint = "Poster image URL (optional)"; setText(editing?.second?.optString("posterUrl") ?: "") }
