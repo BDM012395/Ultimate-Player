@@ -133,7 +133,7 @@ export default {
         return json({id:playbackMatch[1],playback});
       } catch(error) { return json({error:String(error.message||error)},500); }
     }
-    const viewerMatch=path.match(/^\\/v1\\/viewer\\/playback\\/([A-Za-z0-9_-]{1,120})$/);
+    const viewerMatch=path.match(/^\/v1\/viewer\/playback\/([A-Za-z0-9_-]{1,120})$/);
     if(viewerMatch && request.method==="GET") {
       // Viewer access is limited to entries currently published and enabled in the public catalog.
       // No Admin API key is exposed to end users; unpublished/disabled IDs are denied.
@@ -148,7 +148,7 @@ export default {
         const record=await env.KV.get("playback:"+id,"json");
         if(!record) return json({error:"Playback configuration not found."},404);
         const playback=await decryptPackage(env,record);
-        return json({id,playback},{headers:{"cache-control":"no-store"}});
+        return json({id,playback});
       } catch(error) { return json({error:String(error.message||error)},500); }
     }
     if(adminPlaybackMatch && ["PUT","DELETE"].includes(request.method)) {
