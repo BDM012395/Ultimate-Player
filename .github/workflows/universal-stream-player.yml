@@ -1,0 +1,134 @@
+name: Universal Player APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "stream-player/**"
+      - ".github/workflows/universal-stream-player.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configure Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Configure stable APK signing
+        id: signing
+        env:
+          NOVA_KEYSTORE_BASE64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
+          NOVA_KEYSTORE_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+          NOVA_KEY_ALIAS: ${{ secrets.NOVA_KEY_ALIAS }}
+          NOVA_KEY_PASSWORD: ${{ secrets.NOVA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${NOVA_KEYSTORE_BASE64:-}" && -n "${NOVA_KEYSTORE_PASSWORD:-}" && -n "${NOVA_KEY_ALIAS:-}" && -n "${NOVA_KEY_PASSWORD:-}" ]]; then
+            mkdir -p "$RUNNER_TEMP/nova-signing"
+            echo "$NOVA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nova-signing/nova-upload.jks"
+            echo "NOVA_KEYSTORE_PATH=$RUNNER_TEMP/nova-signing/nova-upload.jks" >> "$GITHUB_ENV"
+            echo "NOVA_KEYSTORE_PASSWORD=$NOVA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "NOVA_KEY_ALIAS=$NOVA_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "NOVA_KEY_PASSWORD=$NOVA_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "stable=true" >> "$GITHUB_OUTPUT"
+            echo "Stable signing configured."
+          else
+            echo "stable=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets missing; APK will be CI-only and will not be published."
+          fi
+
+      - name: Build debug APK
+        working-directory: stream-player
+        run: gradle --no-daemon assembleDebug
+
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          APK="stream-player/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          ls -lh "$APK"
+          sha256sum "$APK"
+
+      - name: Sign APK with stable certificate
+        env:
+          NOVA_KEYSTORE_PATH: ${{ env.NOVA_KEYSTORE_PATH }}
+          NOVA_KEYSTORE_PASSWORD: ${{ env.NOVA_KEYSTORE_PASSWORD }}
+          NOVA_KEY_ALIAS: ${{ env.NOVA_KEY_ALIAS }}
+          NOVA_KEY_PASSWORD: ${{ env.NOVA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APK="stream-player/app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          if [[ -n "${NOVA_KEYSTORE_PATH:-}" && -n "${NOVA_KEYSTORE_PASSWORD:-}" && -n "${NOVA_KEY_ALIAS:-}" && -n "${NOVA_KEY_PASSWORD:-}" ]]; then
+            "$APKSIGNER" sign --ks "$NOVA_KEYSTORE_PATH" --ks-key-alias "$NOVA_KEY_ALIAS" --ks-pass "pass:$NOVA_KEYSTORE_PASSWORD" --key-pass "pass:$NOVA_KEY_PASSWORD" --out "$RUNNER_TEMP/Universal-Player-signed.apk" "$APK"
+            mv "$RUNNER_TEMP/Universal-Player-signed.apk" "$APK"
+            "$APKSIGNER" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/apk-signature.txt"
+            KEYSTORE_SHA=$(keytool -exportcert -alias "$NOVA_KEY_ALIAS" -keystore "$NOVA_KEYSTORE_PATH" -storepass "$NOVA_KEYSTORE_PASSWORD" | sha256sum | awk '{print toupper($1)}')
+            APK_SHA=$(sed -nE 's/.*certificate SHA-256 digest: ([0-9A-Fa-f:]+).*/\1/p' "$RUNNER_TEMP/apk-signature.txt" | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+            test -n "$APK_SHA"
+            test "$KEYSTORE_SHA" = "$APK_SHA"
+            echo "APK signer matches the configured NOVA keystore certificate."
+          else
+            echo "Stable signing secrets missing; keeping debug-signed APK for CI artifact only."
+          fi
+
+      - name: Read app version
+        id: app_version
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' stream-player/app/build.gradle.kts | head -n1)
+          test -n "$VERSION"
+          CODE=$(sed -nE 's/.*versionCode = ([0-9]+).*/\1/p' stream-player/app/build.gradle.kts | head -n1)
+          test -n "$CODE"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_code=$CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release APK
+        run: cp stream-player/app/build/outputs/apk/debug/app-debug.apk Universal-Player.apk
+
+      - name: Publish latest APK release
+        if: steps.signing.outputs.stable == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.app_version.outputs.version }}
+          name: Universal Player v${{ steps.app_version.outputs.version }}
+          make_latest: true
+          generate_release_notes: true
+          files: Universal-Player.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload APK artifact
+        if: always() && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Universal-Stream-Player-APK
+          path: stream-player/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+# Build after repository manager Kotlin callback fix.
+
+# Rebuild after UI callback naming correction.
