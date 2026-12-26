@@ -737,10 +737,13 @@ class MainActivity : AppCompatActivity() {
                         val drmObject = try { if (drmText.isBlank()) JSONObject() else JSONObject(drmText) }
                             catch (_: Exception) { Toast.makeText(this, "DRM config must be valid JSON object.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
                         val playback = try {
-                            if (rawPackage.startsWith("NOVA_PLAYBACK_V1:")) JSONObject(rawPackage.removePrefix("NOVA_PLAYBACK_V1:"))
+                            val packageObject = if (rawPackage.startsWith("NOVA_PLAYBACK_V1:")) JSONObject(rawPackage.removePrefix("NOVA_PLAYBACK_V1:"))
                             else JSONObject().put("url", urlText).put("headers", headersObject).put("drm", drmObject)
                                 .put("mimeType", mimeType.text.toString().trim())
-                            .also { if (it.optString("url").isBlank()) throw IllegalArgumentException("Stream URL is required (or paste a complete package).") }
+                            if (packageObject.optString("url").isBlank() && packageObject.optString("streamUrl").isNotBlank()) {
+                                packageObject.put("url", packageObject.optString("streamUrl"))
+                            }
+                            packageObject
                         } catch (e: Exception) {
                             Toast.makeText(this, e.message ?: "Invalid playback package.", Toast.LENGTH_LONG).show()
                             return@setOnClickListener
