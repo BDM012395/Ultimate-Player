@@ -3686,7 +3686,7 @@ class MainActivity : AppCompatActivity() {
             .put("clearKey", currentPlaybackClearKey)
         val clipboardText = "NOVA_PLAYBACK_V1:" + payload.toString()
         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Universal Player playback package", clipboardText))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Ultimate Player Admin playback package", clipboardText))
         val details = buildList {
             add("Video URL")
             if (currentPlaybackHeaders.isNotEmpty()) add("request headers")
