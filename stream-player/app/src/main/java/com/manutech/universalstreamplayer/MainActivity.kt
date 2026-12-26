@@ -2981,8 +2981,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun playSavedStream(savedValue: String, displayTitle: String? = null) {
         val parsed = parseStreamInput(savedValue)
+        // Catalog playback should use its own DRM license URL first, then the
+        // manifest URL, and finally the Admin player's saved authorized license URL.
         play(Uri.parse(parsed.manifestUrl), parsed.mimeType, parsed.headers, parsed.clearKey, displayTitle,
-            incomingDrmInfo = parsed.drmInfo)
+            incomingDrmInfo = parsed.drmInfo, allowSavedLicenseFallback = true)
     }
 
     private fun playEnteredUrl() {
@@ -3237,7 +3239,8 @@ class MainActivity : AppCompatActivity() {
         manifestDrmInfo: MpdDrmInfo? = null,
         mpdInspectionComplete: Boolean = false,
         incomingDrmInfo: IncomingDrmInfo? = null,
-        playbackGeneration: Int? = null
+        playbackGeneration: Int? = null,
+        allowSavedLicenseFallback: Boolean = false
     ) {
         val activeGeneration = playbackGeneration ?: synchronized(this) {
             playbackRequestGeneration++
@@ -3255,7 +3258,7 @@ class MainActivity : AppCompatActivity() {
                 val drmInfo = inspectMpdDrm(uri.toString(), requestHeaders)
                 runOnUiThread {
                     if (activeGeneration != playbackRequestGeneration || isFinishing || isDestroyed) return@runOnUiThread
-                    play(uri, mimeOverride, requestHeaders, clearKeyValue, displayTitle, drmInfo, true, incomingDrmInfo, activeGeneration)
+                    play(uri, mimeOverride, requestHeaders, clearKeyValue, displayTitle, drmInfo, true, incomingDrmInfo, activeGeneration, allowSavedLicenseFallback)
                 }
             }.start()
             return
@@ -3266,7 +3269,9 @@ class MainActivity : AppCompatActivity() {
         // sender. For CloudStream handoff, use only its supplied URL or the URL
         // explicitly advertised by this manifest; manual settings remain for local playback.
         val selectedLicenseUrl = if (incomingDrmInfo != null) {
-            incomingDrmInfo.licenseUrl ?: manifestDrmInfo?.licenseUrl
+            incomingDrmInfo.licenseUrl
+                ?: manifestDrmInfo?.licenseUrl
+                ?: if (allowSavedLicenseFallback) licenseUrl else null
         } else {
             licenseUrl ?: manifestDrmInfo?.licenseUrl
         }
