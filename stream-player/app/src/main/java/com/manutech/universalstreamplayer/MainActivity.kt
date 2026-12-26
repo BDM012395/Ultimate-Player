@@ -620,6 +620,11 @@ class MainActivity : AppCompatActivity() {
         editing: Pair<String, JSONObject>?, refresh: () -> Unit
     ) {
         val title = EditText(this).apply { hint = "Title"; setText(editing?.second?.optString("title") ?: "") }
+        val fullPackage = EditText(this).apply {
+            hint = "Paste complete NOVA_PLAYBACK_V1 package here (optional)"
+            minLines = 3
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
         val stream = EditText(this).apply {
             hint = "Stream URL (https://...)"
             setText(editing?.second?.let { it.optString("streamUrl").ifBlank { it.optString("url") } } ?: "")
@@ -642,6 +647,31 @@ class MainActivity : AppCompatActivity() {
             minLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
+        val autoFill = Button(this).apply {
+            text = "AUTO-FILL FROM COMPLETE PACKAGE"
+            setOnClickListener {
+                try {
+                    val raw = fullPackage.text.toString().trim()
+                    val prefix = "NOVA_PLAYBACK_V1:"
+                    if (!raw.startsWith(prefix)) throw IllegalArgumentException("Package must start with NOVA_PLAYBACK_V1:")
+                    val payload = JSONObject(raw.removePrefix(prefix))
+                    val url = payload.optString("url").ifBlank { payload.optString("streamUrl") }
+                    if (url.isBlank()) throw IllegalArgumentException("Package URL is missing.")
+                    stream.setText(url)
+                    mimeType.setText(payload.optString("mimeType").takeUnless { it == "null" }.orEmpty())
+                    headersJson.setText(payload.optJSONObject("headers")?.toString(2).orEmpty())
+                    val drm = payload.optJSONObject("drm")
+                    if (drm != null) {
+                        val safeDrm = JSONObject(drm.toString())
+                        listOf("key", "keys", "clearKey", "contentKey", "password", "token", "authorization").forEach { safeDrm.remove(it) }
+                        drmJson.setText(safeDrm.toString(2))
+                    } else drmJson.setText("")
+                    Toast.makeText(this@MainActivity, "URL, MIME, headers and non-secret DRM settings filled. Any content key was intentionally excluded.", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, e.message ?: "Invalid playback package.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         val category = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
         }
@@ -650,7 +680,8 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(4))
             addView(TextView(this@MainActivity).apply { text = "Category"; setTextColor(0xFFFFFFFF.toInt()) })
-            addView(category); addView(title); addView(stream); addView(poster)
+            addView(category); addView(title); addView(fullPackage); addView(autoFill)
+            addView(title); addView(stream); addView(poster)
             addView(mimeType); addView(headersJson); addView(drmJson)
             addView(TextView(this@MainActivity).apply {
                 text = "Security: this catalog is public. Never enter ClearKey values, content keys, passwords, or private tokens here."
