@@ -1,10 +1,10 @@
-# Ultimate Player Admin
+# MultiPlayer
 
-Independent Android media player admin application.
+Independent Android universal streaming player for public users.
 
-- App display name: **Ultimate Player Admin**
-- Independent project release line: **0.7.4**
-- Source baseline: `BDM012395/Office-Master` branch `fix/catalog-v3-url-playback-v1.10.82`
+- App display name: **MultiPlayer**
+- Application ID: `com.manutech.multiplayer`
+- Release line: **0.8.0**
 - Android app module: `stream-player/`
 
-GitHub Actions builds and releases from this repository only. It does not publish to `Universal-Player-Updates`.
+Includes the public-facing player and catalog experience. The owner-only catalog administration worker remains separate and is not embedded as an admin dashboard or admin credential in the public APK.
