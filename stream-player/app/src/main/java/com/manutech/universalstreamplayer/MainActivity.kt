@@ -502,7 +502,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun adminRequest(endpoint: String, key: String, method: String, body: JSONObject? = null): JSONObject {
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        val requestUrl = URL(endpoint)
+        require(requestUrl.protocol.equals("https", ignoreCase = true) &&
+            requestUrl.path.endsWith("/v1/admin/catalog")) {
+            "Admin API must use the HTTPS catalog endpoint."
+        }
+        val connection = (requestUrl.openConnection() as HttpURLConnection).apply {
+            // Never forward the bearer key to another host through an HTTP redirect.
+            instanceFollowRedirects = false
             requestMethod = method
             connectTimeout = 15000
             readTimeout = 25000
@@ -678,8 +685,13 @@ class MainActivity : AppCompatActivity() {
         Thread {
             try {
                 val result = adminRequest(endpoint, key, "PUT", catalog)
+                val commit = result.optString("commit").takeIf { it.isNotBlank() && it != "null" }
                 runOnUiThread {
-                    Toast.makeText(this, "Published successfully to online catalog.", Toast.LENGTH_LONG).show()
+                    AlertDialog.Builder(this)
+                        .setTitle("PUBLISH SUCCESSFUL")
+                        .setMessage(if (commit != null) "Catalog saved to GitHub.\nCommit: ${commit.take(12)}" else "Catalog saved to GitHub successfully.")
+                        .setPositiveButton("OK", null)
+                        .show()
                     refreshRemoteMediaCatalog()
                 }
             } catch (e: Exception) {
