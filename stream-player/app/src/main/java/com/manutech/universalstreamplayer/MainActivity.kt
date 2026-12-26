@@ -946,11 +946,7 @@ class MainActivity : AppCompatActivity() {
                         downloadButton.visibility = View.VISIBLE
                         downloadButton.text = "DOWNLOAD v$latestVersion"
                         downloadButton.setOnClickListener {
-                            try {
-                                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(apkUrl)))
-                            } catch (e: Exception) {
-                                Toast.makeText(this, "Could not open the APK download: ${e.message.orEmpty()}", Toast.LENGTH_LONG).show()
-                            }
+                            downloadAndInstallUpdate(apkUrl, downloadButton, statusView)
                         }
                     } else {
                         statusView.append("\nYou are up to date.")
@@ -964,6 +960,64 @@ class MainActivity : AppCompatActivity() {
                     checkButton.text = "TRY AGAIN"
                     statusView.text = "Update check failed: $detail\nInstalled: v$installedVersion (build $installedCode)"
                     Toast.makeText(this, "Update check failed: $detail", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
+    }
+
+    private fun downloadAndInstallUpdate(apkUrl: String, button: Button, statusView: TextView) {
+        button.isEnabled = false
+        button.text = "DOWNLOADING..."
+        statusView.append("\\nDownloading update inside Universal Player...")
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
+                val apkFile = java.io.File(updatesDir, "Universal-Player-update.apk")
+                connection = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = true
+                    connectTimeout = 20000
+                    readTimeout = 60000
+                    useCaches = false
+                    setRequestProperty("User-Agent", "UniversalPlayer-Updater")
+                }
+                val response = connection.responseCode
+                if (response !in 200..299) throw java.io.IOException("APK download HTTP $response")
+                val length = connection.contentLengthLong
+                if (length > 0L && length > 250L * 1024L * 1024L) throw java.io.IOException("APK file is unexpectedly large.")
+                connection.inputStream.use { input ->
+                    java.io.FileOutputStream(apkFile).use { output -> input.copyTo(output) }
+                }
+                if (!apkFile.isFile || apkFile.length() < 1024L) throw java.io.IOException("Downloaded APK is incomplete.")
+                runOnUiThread {
+                    try {
+                        val apkUri = androidx.core.content.FileProvider.getUriForFile(
+                            this, "$packageName.fileprovider", apkFile
+                        )
+                        val installIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                            setDataAndType(apkUri, "application/vnd.android.package-archive")
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        button.isEnabled = true
+                        button.text = "INSTALL UPDATE"
+                        statusView.append("\\nDownload complete. Opening Android installer...")
+                        startActivity(installIntent)
+                    } catch (e: Exception) {
+                        button.isEnabled = true
+                        button.text = "RETRY DOWNLOAD"
+                        statusView.append("\\nCould not start installer: ${e.message.orEmpty()}")
+                    }
+                }
+            } catch (e: Exception) {
+                val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                runOnUiThread {
+                    button.isEnabled = true
+                    button.text = "RETRY DOWNLOAD"
+                    statusView.append("\\nUpdate download failed: $detail")
+                    Toast.makeText(this, "Update download failed: $detail", Toast.LENGTH_LONG).show()
                 }
             } finally {
                 connection?.disconnect()
