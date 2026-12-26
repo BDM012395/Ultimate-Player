@@ -240,7 +240,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.import_file_button).setOnClickListener {
             mediaPicker.launch(arrayOf("video/*","audio/*"))
         }
-        findViewById<Button>(R.id.live_sports_button).setOnClickListener { showLibrary("Live Sports") }
+        findViewById<Button>(R.id.live_sports_button).setOnClickListener {
+            status.text = "Live TV & Sports कैटलॉग लोड हो रहा है…"
+            refreshRemoteMediaCatalog {
+                status.text = "Live TV & Sports तैयार है।"
+                showRemoteMediaGrid("Live TV & Sports")
+            }
+        }
         findViewById<Button>(R.id.movies_button).setOnClickListener { showMediaCategories() }
         findViewById<Button>(R.id.iptv_button).setOnClickListener { showIptvCategories() }
         findViewById<Button>(R.id.drm_button).setOnClickListener { showDrmSettings() }
@@ -2167,7 +2173,6 @@ class MainActivity : AppCompatActivity() {
             panel.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         }
         categoryCard("Movies", "Films and cinema", "Movies", "▶")
-        categoryCard("Live TV & Sports", "Live channels and sports", "Live TV & Sports", "🏏")
         categoryCard("Series", "Seasons and episodes", "Series", "▤")
         val refreshLabel = TextView(this).apply {
             text = "Refreshing online catalog…"
