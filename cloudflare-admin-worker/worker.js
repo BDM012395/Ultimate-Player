@@ -24,6 +24,8 @@ function encodeBase64Utf8(value) {
   for (let i=0;i<bytes.length;i+=0x8000) binary += String.fromCharCode(...bytes.subarray(i,i+0x8000));
   return btoa(binary);
 }
+function encodeBytes(bytes) { let binary=""; for(let i=0;i<bytes.length;i+=0x8000) binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000)); return btoa(binary); }
+function decodeBytes(value) { return Uint8Array.from(atob(value), c => c.charCodeAt(0)); }
 function decodeBase64Utf8(value) {
   const binary = atob(value); const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
   return new TextDecoder().decode(bytes);
@@ -40,12 +42,12 @@ async function encryptPackage(env, value) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const plain = new TextEncoder().encode(JSON.stringify(value));
   const encrypted = await crypto.subtle.encrypt({name:"AES-GCM",iv}, await cryptoKey(env), plain);
-  return { v:1, alg:"A256GCM", iv:encodeBase64Utf8(String.fromCharCode(...iv)), data:encodeBase64Utf8(String.fromCharCode(...new Uint8Array(encrypted))), updatedAt:new Date().toISOString() };
+  return { v:1, alg:"A256GCM", iv:encodeBytes(iv), data:encodeBytes(new Uint8Array(encrypted)), updatedAt:new Date().toISOString() };
 }
 async function decryptPackage(env, record) {
   if (!record || record.v !== 1 || record.alg !== "A256GCM") throw new Error("Unsupported encrypted playback record.");
-  const iv = Uint8Array.from(atob(record.iv), c => c.charCodeAt(0));
-  const data = Uint8Array.from(atob(record.data), c => c.charCodeAt(0));
+  const iv = decodeBytes(record.iv);
+  const data = decodeBytes(record.data);
   const plain = await crypto.subtle.decrypt({name:"AES-GCM",iv}, await cryptoKey(env), data);
   return JSON.parse(new TextDecoder().decode(plain));
 }
