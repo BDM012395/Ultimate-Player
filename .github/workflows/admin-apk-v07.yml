@@ -1,4 +1,4 @@
-name: Admin APK v0.7
+name: Universal Player APK v0.7.1
 
 on:
   push:
@@ -32,14 +32,14 @@ jobs:
       - name: Prepare direct APK
         run: |
           mkdir -p release
-          cp stream-player/app/build/outputs/apk/debug/app-debug.apk release/Universal-Player-v0.7.apk
+          cp stream-player/app/build/outputs/apk/debug/app-debug.apk release/Universal-Player-v0.7.1.apk
           test -s release/Universal-Player-v0.7.apk
 
       - name: Publish GitHub release with direct APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.7
-          name: Universal Player Admin v0.7
+          tag_name: v0.7.1
+          name: Universal Player v0.7.1
           target_commitish: ${{ github.sha }}
           make_latest: true
           files: release/Universal-Player-v0.7.apk
