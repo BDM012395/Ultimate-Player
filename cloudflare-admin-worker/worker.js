@@ -36,8 +36,16 @@ function hexBytes(hex) {
   return Uint8Array.from(hex.match(/.{2}/g), x => parseInt(x,16));
 }
 async function cryptoKey(env) {
-  if (!env.PLAYBACK_ENCRYPTION_KEY) throw new Error("PLAYBACK_ENCRYPTION_KEY secret is missing.");
-  return crypto.subtle.importKey("raw", hexBytes(env.PLAYBACK_ENCRYPTION_KEY), "AES-GCM", false, ["encrypt","decrypt"]);
+  const secret = String(env.PLAYBACK_ENCRYPTION_KEY || "").trim();
+  if (!secret) throw new Error("PLAYBACK_ENCRYPTION_KEY secret is missing.");
+  // Accept the documented 64-character hex key as raw AES-256 material.
+  // Also accept a securely generated passphrase/secret in other formats by
+  // deriving a fixed 256-bit AES key with SHA-256. This avoids confusing
+  // hex-format validation errors when Cloudflare stores a non-hex secret.
+  const raw = /^[0-9a-fA-F]{64}$/.test(secret)
+    ? hexBytes(secret)
+    : new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret)));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt","decrypt"]);
 }
 async function encryptPackage(env, value) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
