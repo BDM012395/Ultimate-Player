@@ -681,7 +681,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(8), dp(20), dp(4))
             addView(TextView(this@MainActivity).apply { text = "Category"; setTextColor(0xFFFFFFFF.toInt()) })
             addView(category); addView(title); addView(fullPackage); addView(autoFill)
-            addView(title); addView(stream); addView(poster)
+            addView(stream); addView(poster)
             addView(mimeType); addView(headersJson); addView(drmJson)
             addView(TextView(this@MainActivity).apply {
                 text = "Security: this catalog is public. Never enter ClearKey values, content keys, passwords, or private tokens here."
