@@ -872,7 +872,7 @@ class MainActivity : AppCompatActivity() {
         panel.addView(Button(this).apply {
             text = "SHARE APP"
             setOnClickListener {
-                val downloadLink = "https://github.com/BDM012395/Universal-Player-Updates/releases/latest/download/Universal-Player.apk"
+                val downloadLink = "https://github.com/BDM012395/Ultimate-Player/releases/latest/download/Universal-Player-v0.7.1.apk"
                 val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(android.content.Intent.EXTRA_SUBJECT, "Universal Player")
@@ -904,7 +904,7 @@ class MainActivity : AppCompatActivity() {
             var connection: java.net.HttpURLConnection? = null
             try {
                 // Use GitHub Contents API instead of raw CDN, which served stale latest.json.
-                val endpoint = "https://api.github.com/repos/BDM012395/Universal-Player-Updates/contents/latest.json?ref=main&nocache=" + System.currentTimeMillis()
+                val endpoint = "https://api.github.com/repos/BDM012395/Ultimate-Player/contents/latest.json?ref=main&nocache=" + System.currentTimeMillis()
                 connection = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = true
@@ -930,11 +930,12 @@ class MainActivity : AppCompatActivity() {
                 val body = String(android.util.Base64.decode(encodedManifest, android.util.Base64.DEFAULT), Charsets.UTF_8)
                 val manifest = JSONObject(body)
                 val latestVersion = manifest.optString("version", "").trim()
+                val targetPackage = manifest.optString("packageName", "").trim()
                 val latestCode = manifest.optLong("versionCode", 0L)
                 val apkUrl = manifest.optString("apkUrl", "").trim()
                 val notes = manifest.optString("releaseNotes", "").trim()
-                if (latestVersion.isBlank() || latestCode <= 0L || !apkUrl.startsWith("https://")) {
-                    throw IllegalStateException("The official update manifest is incomplete or invalid.")
+                if (latestVersion.isBlank() || latestCode <= 0L || targetPackage != packageName || !apkUrl.startsWith("https://") || !apkUrl.startsWith("https://github.com/BDM012395/Ultimate-Player/releases/download/")) {
+                    throw IllegalStateException("The official update manifest is invalid or belongs to a different app.")
                 }
                 runOnUiThread {
                     checkButton.isEnabled = true
@@ -971,7 +972,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openLatestDownloadPage() {
-        val downloadUrl = "https://github.com/BDM012395/Universal-Player-Updates/releases/latest/download/Universal-Player.apk"
+        val downloadUrl = "https://github.com/BDM012395/Ultimate-Player/releases/latest/download/Universal-Player-v0.7.1.apk"
         try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(downloadUrl))) }
         catch (_: android.content.ActivityNotFoundException) {
             AlertDialog.Builder(this).setTitle("Browser not available").setMessage("Please open this link in your browser:\n$downloadUrl").setPositiveButton("OK", null).show()
