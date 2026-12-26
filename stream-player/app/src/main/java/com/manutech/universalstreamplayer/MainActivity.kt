@@ -3480,6 +3480,23 @@ class MainActivity : AppCompatActivity() {
             exo.addListener(object : Player.Listener {
                 override fun onTracksChanged(tracks: Tracks) {
                     refreshTrackAvailability()
+                    val videoGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO && it.length > 0 }
+                    val selectedVideo = videoGroups.firstOrNull { it.isSelected }
+                    val videoFormat = selectedVideo?.let { group ->
+                        (0 until group.length).firstNotNullOfOrNull { index ->
+                            if (group.isTrackSelected(index)) group.getTrackFormat(index) else null
+                        }
+                    }
+                    status.text = when {
+                        videoGroups.isEmpty() -> "Tracks loaded: no video track detected. Audio/manifest may load, but no picture stream was found."
+                        videoFormat != null -> "Video track detected: ${videoFormat.width}×${videoFormat.height} • ${videoFormat.sampleMimeType ?: videoFormat.codecs ?: "codec unknown"} • selected"
+                        else -> "Video track detected but not selected/decodable yet. Checking renderer…"
+                    }
+                    android.util.Log.i("UniversalPlayerVideo", "videoGroups=${videoGroups.size}, selected=${selectedVideo != null}, format=${videoFormat?.sampleMimeType}, size=${videoFormat?.width}x${videoFormat?.height}")
+                }
+                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                    status.text = "Video output: ${videoSize.width}×${videoSize.height} • stream decoded"
+                    android.util.Log.i("UniversalPlayerVideo", "videoSize=${videoSize.width}x${videoSize.height}, pixelRatio=${videoSize.pixelWidthHeightRatio}")
                 }
                 override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
                     refreshNowPlayingTitle(mediaMetadata.title)
@@ -3492,10 +3509,15 @@ class MainActivity : AppCompatActivity() {
                     refreshPlayPauseIcon()
                     updatePictureInPictureParams()
                     status.text = when (state) {
-                        Player.STATE_BUFFERING -> "Buffering…"
-                        Player.STATE_READY -> "Stream ready — Tap ⛶ for fullscreen"
+                        Player.STATE_BUFFERING -> "Buffering media… waiting for video/audio data."
+                        Player.STATE_READY -> {
+                            val hasVideo = exo.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.length > 0 }
+                            if (hasVideo) "Player ready • video track present; waiting for first rendered frame."
+                            else "Player ready, but no video track is available in this stream."
+                        }
                         Player.STATE_ENDED -> "Playback ended."
-                        else -> status.text
+                        Player.STATE_IDLE -> "Player idle."
+                        else -> status.text.ifBlank { "Player state changed." }
                     }
                 }
                 override fun onPlayerError(error: PlaybackException) {
@@ -3637,7 +3659,9 @@ class MainActivity : AppCompatActivity() {
         isExternalPlayerOnly = visible
         for (index in 0 until rootContent.childCount) {
             val child = rootContent.getChildAt(index)
-            child.visibility = if (visible || child.id == R.id.player_container) View.VISIBLE else View.GONE
+            // Keep playback diagnostics visible in player-only mode. Hiding this view
+            // made catalog playback appear to have a permanently blank Status field.
+            child.visibility = if (visible || child.id == R.id.player_container || child.id == R.id.status_text) View.VISIBLE else View.GONE
         }
         if (!visible) {
             rootScroll.visibility = View.VISIBLE
