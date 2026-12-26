@@ -49,6 +49,12 @@ import androidx.media3.ui.PlayerView
 import java.util.UUID
 import java.net.HttpURLConnection
 import java.net.URL
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import android.util.Base64
 
 @UnstableApi
 class MainActivity : AppCompatActivity() {
@@ -442,6 +448,7 @@ class MainActivity : AppCompatActivity() {
         }
         item("App Updates & About", "App version, latest APK and update information") { showAboutScreen() }
         item("ADMIN CATALOG", "Owner-only online media catalog manager") { showCatalogAdmin() }
+        if (getSharedPreferences("catalog_admin_settings", MODE_PRIVATE).contains("encrypted_admin_key")) item("ADMIN LOGOUT", "Remove saved admin access") { confirmAdminLogout() }
         item("IPTV", "Live channel categories") { showIptvCategories() }
         item("Live Sports", "Sports library") { showLibrary("Live Sports") }
         drawer.setContentView(panel)
@@ -461,44 +468,51 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCatalogAdmin() {
         val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
-        val endpointInput = EditText(this).apply {
-            hint = "https://your-admin-worker.workers.dev/v1/admin/catalog"
-            setText(prefs.getString("endpoint", ""))
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-        }
-        val keyInput = EditText(this).apply {
-            hint = "Admin API Key (not saved)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val savedKey = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (savedKey != null && endpoint.isNotBlank()) { loadAdminCatalog(endpoint, savedKey); return }
+        val endpointInput = EditText(this).apply { hint = "https://your-admin-worker.workers.dev/v1/admin/catalog"; setText(endpoint); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        val keyInput = EditText(this).apply { hint = "Admin API Key"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
         val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(4))
-            addView(TextView(this@MainActivity).apply {
-                text = "Enter the Cloudflare Admin Worker URL and your private key. The key is used only for this session and is not saved."
-                setTextColor(0xFFB8C0CC.toInt())
-            })
-            addView(endpointInput)
-            addView(keyInput)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(4))
+            addView(TextView(this@MainActivity).apply { text = "Sign in once. Admin access stays on this device until you choose ADMIN LOGOUT."; setTextColor(0xFFB8C0CC.toInt()) })
+            addView(endpointInput); addView(keyInput)
         }
-        AlertDialog.Builder(this)
-            .setTitle("ADMIN CATALOG")
-            .setView(form)
-            .setNegativeButton("CANCEL", null)
-            .setPositiveButton("CONNECT", null)
-            .create().also { dialog ->
-                dialog.setOnShowListener {
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        val endpoint = endpointInput.text.toString().trim().trimEnd('/')
-                        val key = keyInput.text.toString()
-                        if (!endpoint.startsWith("https://") || !endpoint.endsWith("/v1/admin/catalog") || key.isBlank()) {
-                            Toast.makeText(this, "Enter a valid HTTPS Admin Worker URL and key.", Toast.LENGTH_LONG).show()
-                            return@setOnClickListener
-                        }
-                        prefs.edit().putString("endpoint", endpoint).apply()
-                        dialog.dismiss()
-                        loadAdminCatalog(endpoint, key)
-                    }
-                }
+        AlertDialog.Builder(this).setTitle("ADMIN LOGIN").setView(form).setNegativeButton("CANCEL", null).setPositiveButton("LOGIN", null).create().also { dialog ->
+            dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val ep=endpointInput.text.toString().trim().trimEnd('/'); val key=keyInput.text.toString()
+                if (!ep.startsWith("https://") || !ep.endsWith("/v1/admin/catalog") || key.isBlank()) { Toast.makeText(this,"Enter a valid HTTPS Admin Worker URL and key.",Toast.LENGTH_LONG).show(); return@setOnClickListener }
+                dialog.dismiss()
+                Thread { try {
+                    val response=adminRequest(ep,key,"GET"); val catalog=response.optJSONObject("catalog") ?: throw IllegalStateException("Worker returned no catalog.")
+                    val encrypted=encryptAdminKey(key)
+                    runOnUiThread { prefs.edit().putString("endpoint",ep).putString("encrypted_admin_key",encrypted).apply(); showAdminCatalogEditor(ep,key,catalog); Toast.makeText(this,"Admin login saved on this device.",Toast.LENGTH_SHORT).show() }
+                } catch(e:Exception) { runOnUiThread { AlertDialog.Builder(this).setTitle("Admin login failed").setMessage(e.message ?: "Unknown error").setPositiveButton("OK",null).show() } } }.start()
+            } }
+        }.show()
+    }
+
+    private fun adminSecretKey(): SecretKey {
+        val store=java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }; val alias="universal_player_admin_key"
+        (store.getKey(alias,null) as? SecretKey)?.let { return it }
+        val gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore")
+        gen.init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build())
+        return gen.generateKey()
+    }
+    private fun encryptAdminKey(value:String):String {
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE,adminSecretKey())
+        return Base64.encodeToString(cipher.iv,Base64.NO_WRAP)+":"+Base64.encodeToString(cipher.doFinal(value.toByteArray(Charsets.UTF_8)),Base64.NO_WRAP)
+    }
+    private fun decryptAdminKey(value:String?):String? {
+        if(value.isNullOrBlank()) return null; val parts=value.split(":",limit=2); require(parts.size==2)
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.DECRYPT_MODE,adminSecretKey(),javax.crypto.spec.GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)))
+        return String(cipher.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),Charsets.UTF_8)
+    }
+    private fun confirmAdminLogout() {
+        AlertDialog.Builder(this).setTitle("ADMIN LOGOUT?").setMessage("Saved admin access will be removed from this device. You will need the Admin Password to log in again.")
+            .setNegativeButton("CANCEL",null).setPositiveButton("LOGOUT") { _,_ ->
+                getSharedPreferences("catalog_admin_settings",MODE_PRIVATE).edit().remove("encrypted_admin_key").apply()
+                Toast.makeText(this,"Admin logged out on this device.",Toast.LENGTH_SHORT).show()
             }.show()
     }
 
