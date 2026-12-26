@@ -49,12 +49,6 @@ import androidx.media3.ui.PlayerView
 import java.util.UUID
 import java.net.HttpURLConnection
 import java.net.URL
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import android.util.Base64
 
 @UnstableApi
 class MainActivity : AppCompatActivity() {
@@ -346,7 +340,7 @@ class MainActivity : AppCompatActivity() {
             action == android.content.Intent.ACTION_SEND ||
             action == android.content.Intent.ACTION_SEND_MULTIPLE) {
             if (sharedUri == null) {
-                val detail = "An external app opened Ultimate Player Admin but did not provide a media URL (action=$action, type=${incoming.type ?: "none"})."
+                val detail = "An external app opened Ultimate Player but did not provide a media URL (action=$action, type=${incoming.type ?: "none"})."
                 status.text = detail
                 android.util.Log.e("UniversalPlayerIntent", "$detail extras=${incoming.extras?.keySet()?.joinToString() ?: "none"}")
                 Toast.makeText(this, "वीडियो लिंक नहीं मिली। Share/Open with में URL भेजें।", Toast.LENGTH_LONG).show()
@@ -442,15 +436,13 @@ class MainActivity : AppCompatActivity() {
             panel.addView(View(this).apply { setBackgroundColor(0xFF26364A.toInt()) }, LinearLayout.LayoutParams(-1, 1))
         }
         panel.addView(TextView(this).apply {
-            text = "ULTIMATE PLAYER ADMIN"; textSize = 19f; setTextColor(0xFF21D18B.toInt()); setPadding(12, 0, 0, 20)
+            text = "ULTIMATE PLAYER"; textSize = 19f; setTextColor(0xFF21D18B.toInt()); setPadding(12, 0, 0, 20)
         })
         item("Home", "Back to the main screen") { rootScroll.smoothScrollTo(0, 0) }
         item("Settings", "App language, audio, subtitles, downloads, storage and more") {
             startActivity(android.content.Intent(this, PlayerSettingsActivity::class.java))
         }
         item("App Updates & About", "App version, latest APK and update information") { showAboutScreen() }
-        item("ADMIN CATALOG", "Owner-only online media catalog manager") { showCatalogAdmin() }
-        if (getSharedPreferences("catalog_admin_settings", MODE_PRIVATE).contains("encrypted_admin_key")) item("ADMIN LOGOUT", "Remove saved admin access") { confirmAdminLogout() }
         drawer.setContentView(panel)
         drawer.window?.let { window ->
             window.setBackgroundDrawableResource(android.R.color.transparent)
@@ -462,395 +454,12 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    // Owner-only catalog editor. The admin endpoint and key are entered at runtime;
-    // no privileged credentials are bundled in the APK.
-    private data class AdminCatalogItem(val categoryId: String, val data: JSONObject)
-
-    private fun showCatalogAdmin() {
-        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
-        val endpoint = prefs.getString("endpoint", "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev/v1/admin/catalog").orEmpty()
-        val savedKey = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
-        if (savedKey != null && endpoint.isNotBlank()) { loadAdminCatalog(endpoint, savedKey); return }
-        val endpointInput = EditText(this).apply { hint = "https://your-admin-worker.workers.dev/v1/admin/catalog"; setText(endpoint); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
-        val keyInput = EditText(this).apply { hint = "Admin API Key"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(4))
-            addView(TextView(this@MainActivity).apply { text = "Sign in once. Admin access stays on this device until you choose ADMIN LOGOUT."; setTextColor(0xFFB8C0CC.toInt()) })
-            addView(endpointInput); addView(keyInput)
-        }
-        AlertDialog.Builder(this).setTitle("ADMIN LOGIN").setView(form).setNegativeButton("CANCEL", null).setPositiveButton("LOGIN", null).create().also { dialog ->
-            dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val entered=endpointInput.text.toString().trim().trimEnd('/'); val ep=if (entered.endsWith("/v1/admin/catalog")) entered else "$entered/v1/admin/catalog"; val key=keyInput.text.toString()
-                if (!ep.startsWith("https://") || !ep.endsWith("/v1/admin/catalog") || key.isBlank()) { Toast.makeText(this,"Enter a valid HTTPS Admin Worker URL and key.",Toast.LENGTH_LONG).show(); return@setOnClickListener }
-                dialog.dismiss()
-                Thread { try {
-                    val response=adminRequest(ep,key,"GET"); val catalog=response.optJSONObject("catalog") ?: throw IllegalStateException("Worker returned no catalog.")
-                    val encrypted=encryptAdminKey(key)
-                    runOnUiThread { prefs.edit().putString("endpoint",ep).putString("encrypted_admin_key",encrypted).apply(); showAdminCatalogEditor(ep,key,catalog); Toast.makeText(this,"Admin login saved on this device.",Toast.LENGTH_SHORT).show() }
-                } catch(e:Exception) { runOnUiThread { AlertDialog.Builder(this).setTitle("Admin login failed").setMessage(e.message ?: "Unknown error").setPositiveButton("OK",null).show() } } }.start()
-            } }
-        }.show()
-    }
-
-    private fun adminSecretKey(): SecretKey {
-        val store=java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }; val alias="universal_player_admin_key"
-        (store.getKey(alias,null) as? SecretKey)?.let { return it }
-        val gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore")
-        gen.init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build())
-        return gen.generateKey()
-    }
-    private fun encryptAdminKey(value:String):String {
-        val cipher=Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE,adminSecretKey())
-        return Base64.encodeToString(cipher.iv,Base64.NO_WRAP)+":"+Base64.encodeToString(cipher.doFinal(value.toByteArray(Charsets.UTF_8)),Base64.NO_WRAP)
-    }
-    private fun decryptAdminKey(value:String?):String? {
-        if(value.isNullOrBlank()) return null; val parts=value.split(":",limit=2); require(parts.size==2)
-        val cipher=Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.DECRYPT_MODE,adminSecretKey(),javax.crypto.spec.GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)))
-        return String(cipher.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),Charsets.UTF_8)
-    }
-    private fun confirmAdminLogout() {
-        AlertDialog.Builder(this).setTitle("ADMIN LOGOUT?").setMessage("Saved admin access will be removed from this device. You will need the Admin Password to log in again.")
-            .setNegativeButton("CANCEL",null).setPositiveButton("LOGOUT") { _,_ ->
-                getSharedPreferences("catalog_admin_settings",MODE_PRIVATE).edit().remove("encrypted_admin_key").apply()
-                Toast.makeText(this,"Admin logged out on this device.",Toast.LENGTH_SHORT).show()
-            }.show()
-    }
-
-    private fun adminRequest(endpoint: String, key: String, method: String, body: JSONObject? = null): JSONObject {
-        val requestUrl = URL(endpoint)
-        require(requestUrl.protocol.equals("https", ignoreCase = true) &&
-            requestUrl.path.endsWith("/v1/admin/catalog")) {
-            "Admin API must use the HTTPS catalog endpoint."
-        }
-        val connection = (requestUrl.openConnection() as HttpURLConnection).apply {
-            // Never forward the bearer key to another host through an HTTP redirect.
-            instanceFollowRedirects = false
-            requestMethod = method
-            connectTimeout = 15000
-            readTimeout = 25000
-            setRequestProperty("Authorization", "Bearer $key")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("Cache-Control", "no-store")
-            if (body != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            }
-        }
-        try {
-            if (body != null) connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            val result = if (response.isBlank()) JSONObject() else JSONObject(response)
-            if (code !in 200..299) throw java.io.IOException(result.optString("error").ifBlank { "Admin API HTTP $code" })
-            return result
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun privatePlaybackAdminRequest(endpoint: String, key: String, id: String, payload: JSONObject) {
-        require(id.matches(Regex("[A-Za-z0-9_-]{1,120}"))) { "Invalid playback configuration ID." }
-        val base = endpoint.substringBefore("/v1/admin/catalog").trimEnd('/')
-        require(base.startsWith("https://")) { "Admin API must use HTTPS." }
-        val connection = (URL("$base/v1/admin/playback/$id").openConnection() as HttpURLConnection).apply {
-            requestMethod = "PUT"
-            instanceFollowRedirects = false
-            connectTimeout = 15000
-            readTimeout = 25000
-            setRequestProperty("Authorization", "Bearer $key")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("Cache-Control", "no-store")
-            doOutput = true
-        }
-        try {
-            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            val result = if (body.isBlank()) JSONObject() else JSONObject(body)
-            if (code !in 200..299 || !result.optBoolean("encrypted", false)) {
-                throw java.io.IOException(result.optString("error").ifBlank { "Private playback save failed (HTTP $code)." })
-            }
-        } finally { connection.disconnect() }
-    }
-
-    private fun loadAdminCatalog(endpoint: String, key: String) {
-        Toast.makeText(this, "Connecting to secure catalog...", Toast.LENGTH_SHORT).show()
-        Thread {
-            try {
-                val response = adminRequest(endpoint, key, "GET")
-                val catalog = response.optJSONObject("catalog") ?: throw IllegalStateException("Worker returned no catalog.")
-                runOnUiThread { showAdminCatalogEditor(endpoint, key, catalog) }
-            } catch (e: Exception) {
-                runOnUiThread { AlertDialog.Builder(this).setTitle("Admin connection failed")
-                    .setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() }
-            }
-        }.start()
-    }
-
-    private fun showAdminCatalogEditor(endpoint: String, key: String, catalog: JSONObject) {
-        val categories = catalog.optJSONArray("categories") ?: JSONArray()
-        val categoryLabels = arrayOf("Movies", "Live TV & Sports", "Series")
-        val categoryIds = arrayOf("movies", "videos", "series")
-        fun categoryTitle(id: String) = when (id) {
-            "movies" -> "Movies"
-            "videos" -> "Live TV & Sports"
-            "series" -> "Series"
-            else -> id
-        }
-        fun refreshList() {
-            val rows = mutableListOf<Pair<String, JSONObject>>()
-            for (i in 0 until categories.length()) {
-                val group = categories.optJSONObject(i) ?: continue
-                val items = group.optJSONArray("items") ?: JSONArray()
-                for (j in 0 until items.length()) rows.add(group.optString("id") to items.getJSONObject(j))
-            }
-            val labels = rows.map { (category, item) ->
-                val enabled = item.optBoolean("enabled", true)
-                (if (enabled) "🟢 ENABLED  ·  " else "🔴 DISABLED  ·  ") +
-                    item.optString("title") + "  ·  " + categoryTitle(category)
-            }.toTypedArray()
-            AlertDialog.Builder(this)
-                .setTitle("ONLINE CATALOG  ·  ${rows.size} LINKS")
-                .setItems(labels) { _, which ->
-                    val (category, item) = rows[which]
-                    showAdminItemActions(endpoint, key, catalog, categories, category, item, ::refreshList)
-                }
-                .setNeutralButton("+ ADD LINK") { _, _ ->
-                    showAdminItemForm(endpoint, key, catalog, categories, null, ::refreshList)
-                }
-                .setPositiveButton("PUBLISH") { _, _ -> publishAdminCatalog(endpoint, key, catalog, ::refreshList) }
-                .setNegativeButton("CLOSE", null)
-                .show()
-        }
-        refreshList()
-    }
-
-    private fun showAdminItemActions(
-        endpoint: String, key: String, catalog: JSONObject, categories: JSONArray,
-        category: String, item: JSONObject, refresh: () -> Unit
-    ) {
-        val currentlyEnabled = item.optBoolean("enabled", true)
-        val toggleLabel = if (currentlyEnabled) "🔴 DISABLE LINK  ·  CURRENTLY ENABLED" else "🟢 ENABLE LINK  ·  CURRENTLY DISABLED"
-        AlertDialog.Builder(this)
-            .setTitle(item.optString("title") + if (currentlyEnabled) "  ·  ENABLED" else "  ·  DISABLED")
-            .setItems(arrayOf("Edit link", toggleLabel, "Delete link")) { _, which ->
-                when (which) {
-                    0 -> showAdminItemForm(endpoint, key, catalog, categories, category to item, refresh)
-                    1 -> {
-                        item.put("enabled", !currentlyEnabled)
-                        refresh()
-                    }
-                    2 -> AlertDialog.Builder(this).setTitle("Delete this link?")
-                        .setMessage(item.optString("title")).setNegativeButton("CANCEL", null)
-                        .setPositiveButton("DELETE") { _, _ ->
-                            for (i in 0 until categories.length()) {
-                                val group = categories.optJSONObject(i) ?: continue
-                                if (group.optString("id") != category) continue
-                                val old = group.optJSONArray("items") ?: JSONArray()
-                                val kept = JSONArray()
-                                for (j in 0 until old.length()) if (old.getJSONObject(j).optString("id") != item.optString("id")) kept.put(old.getJSONObject(j))
-                                group.put("items", kept)
-                            }
-                            refresh()
-                        }.show()
-                }
-            }.show()
-    }
-
-    private fun showAdminItemForm(
-        endpoint: String, key: String, catalog: JSONObject, categories: JSONArray,
-        editing: Pair<String, JSONObject>?, refresh: () -> Unit
-    ) {
-        val title = EditText(this).apply { hint = "Title"; setText(editing?.second?.optString("title") ?: "") }
-        val fullPackage = EditText(this).apply {
-            hint = "Paste complete NOVA_PLAYBACK_V1 package here (optional)"
-            minLines = 3
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        }
-        val stream = EditText(this).apply {
-            hint = "Stream URL (https://...)"
-            setText(editing?.second?.let { it.optString("streamUrl").ifBlank { it.optString("url") } } ?: "")
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-        }
-        val poster = EditText(this).apply { hint = "Poster image URL (optional)"; setText(editing?.second?.optString("posterUrl") ?: "") }
-        val mimeType = EditText(this).apply {
-            hint = "MIME type (optional, e.g. application/dash+xml)"
-            setText(editing?.second?.optString("mimeType") ?: "")
-        }
-        val headersJson = EditText(this).apply {
-            hint = "Request headers JSON (optional)"
-            setText(editing?.second?.optJSONObject("headers")?.toString() ?: "")
-            minLines = 2
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        }
-        val drmJson = EditText(this).apply {
-            hint = "DRM config JSON (license-server settings only; no keys)"
-            setText(editing?.second?.optJSONObject("drm")?.toString() ?: "")
-            minLines = 2
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        }
-        val autoFill = Button(this).apply {
-            text = "AUTO-FILL FROM COMPLETE PACKAGE"
-            setOnClickListener {
-                try {
-                    val raw = fullPackage.text.toString().trim()
-                    val prefix = "NOVA_PLAYBACK_V1:"
-                    if (!raw.startsWith(prefix)) throw IllegalArgumentException("Package must start with NOVA_PLAYBACK_V1:")
-                    val payload = JSONObject(raw.removePrefix(prefix))
-                    val url = payload.optString("url").ifBlank { payload.optString("streamUrl") }
-                    if (url.isBlank()) throw IllegalArgumentException("Package URL is missing.")
-                    stream.setText(url)
-                    mimeType.setText(payload.optString("mimeType").takeUnless { it == "null" }.orEmpty())
-                    headersJson.setText(payload.optJSONObject("headers")?.toString(2).orEmpty())
-                    val drm = payload.optJSONObject("drm")
-                    if (drm != null) {
-                        val safeDrm = JSONObject(drm.toString())
-                        listOf("key", "keys", "clearKey", "contentKey", "password", "token", "authorization").forEach { safeDrm.remove(it) }
-                        drmJson.setText(safeDrm.toString(2))
-                    } else drmJson.setText("")
-                    Toast.makeText(this@MainActivity, "URL, MIME, headers and non-secret DRM settings filled. Any content key was intentionally excluded.", Toast.LENGTH_LONG).show()
-                } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, e.message ?: "Invalid playback package.", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-        val category = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
-        }
-        category.setSelection(when (editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 })
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(TextView(this@MainActivity).apply { text = "Category"; setTextColor(0xFFFFFFFF.toInt()) })
-            addView(category); addView(title); addView(fullPackage); addView(autoFill)
-            addView(stream); addView(poster)
-            addView(mimeType); addView(headersJson); addView(drmJson)
-            addView(TextView(this@MainActivity).apply {
-                text = "Security: this catalog is public. Never enter ClearKey values, content keys, passwords, or private tokens here."
-                setTextColor(0xFFFFB86B.toInt())
-                setPadding(0, dp(8), 0, dp(4))
-            })
-        }
-        val scrollForm = ScrollView(this).apply {
-            isFillViewport = true
-            addView(form, ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
-        }
-        AlertDialog.Builder(this).setTitle(if (editing == null) "ADD ONLINE LINK" else "EDIT ONLINE LINK")
-            .setView(scrollForm).setNegativeButton("CANCEL", null).setPositiveButton("SAVE", null).create().also { dialog ->
-                dialog.setOnShowListener {
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        val name = title.text.toString().trim()
-                        val rawPackage = fullPackage.text.toString().trim()
-                        val urlText = stream.text.toString().trim()
-                        val headersText = headersJson.text.toString().trim()
-                        val drmText = drmJson.text.toString().trim()
-                        val headersObject = try { if (headersText.isBlank()) JSONObject() else JSONObject(headersText) }
-                            catch (_: Exception) { Toast.makeText(this, "Headers must be valid JSON object.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
-                        val drmObject = try { if (drmText.isBlank()) JSONObject() else JSONObject(drmText) }
-                            catch (_: Exception) { Toast.makeText(this, "DRM config must be valid JSON object.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
-                        val playback = try {
-                            val packageObject = if (rawPackage.startsWith("NOVA_PLAYBACK_V1:")) JSONObject(rawPackage.removePrefix("NOVA_PLAYBACK_V1:"))
-                            else JSONObject().put("url", urlText).put("headers", headersObject).put("drm", drmObject)
-                                .put("mimeType", mimeType.text.toString().trim())
-                            if (packageObject.optString("url").isBlank() && packageObject.optString("streamUrl").isNotBlank()) {
-                                packageObject.put("url", packageObject.optString("streamUrl"))
-                            }
-                            packageObject
-                        } catch (e: Exception) {
-                            Toast.makeText(this, e.message ?: "Invalid playback package.", Toast.LENGTH_LONG).show()
-                            return@setOnClickListener
-                        }
-                        val privateUrl = playback.optString("url").ifBlank { playback.optString("streamUrl") }
-                        val parsed = Uri.parse(privateUrl)
-                        if (name.isBlank() || parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()) {
-                            Toast.makeText(this, "Title and valid HTTP(S) URL are required.", Toast.LENGTH_LONG).show()
-                            return@setOnClickListener
-                        }
-                        val targetId = arrayOf("movies", "videos", "series")[category.selectedItemPosition]
-                        val target = (0 until categories.length()).mapNotNull { categories.optJSONObject(it) }
-                            .firstOrNull { it.optString("id") == targetId }
-                        if (target == null) {
-                            Toast.makeText(this, "Catalog category missing.", Toast.LENGTH_LONG).show()
-                            return@setOnClickListener
-                        }
-                        val saved = editing?.second ?: JSONObject().put("id", "admin-" + java.util.UUID.randomUUID().toString())
-                        val configId = saved.optString("playbackConfigId").ifBlank { saved.optString("id") }
-                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
-                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "SAVING…"
-                        Thread {
-                            try {
-                                privatePlaybackAdminRequest(endpoint, key, configId, playback)
-                                runOnUiThread {
-                                    saved.put("title", name).put("playbackConfigId", configId).put("enabled", true)
-                                    saved.remove("streamUrl"); saved.remove("url"); saved.remove("uri")
-                                    saved.remove("playbackPackage"); saved.remove("package")
-                                    saved.remove("headers"); saved.remove("drm"); saved.remove("clearKey"); saved.remove("mimeType")
-                                    val posterUrl = poster.text.toString().trim()
-                                    if (posterUrl.isNotBlank()) saved.put("posterUrl", posterUrl) else saved.remove("posterUrl")
-                                    if (editing != null && editing.first != targetId) {
-                                        for (i in 0 until categories.length()) {
-                                            val group = categories.optJSONObject(i) ?: continue
-                                            if (group.optString("id") == editing.first) {
-                                                val old = group.optJSONArray("items") ?: JSONArray()
-                                                val kept = JSONArray()
-                                                for (j in 0 until old.length()) if (old.getJSONObject(j).optString("id") != saved.optString("id")) kept.put(old.getJSONObject(j))
-                                                group.put("items", kept)
-                                            }
-                                        }
-                                    }
-                                    if (editing == null || editing.first != targetId) target.put("items", (target.optJSONArray("items") ?: JSONArray()).put(saved))
-                                    dialog.dismiss()
-                                    Toast.makeText(this, "Private playback package encrypted and saved. Press PUBLISH to update catalog.", Toast.LENGTH_LONG).show()
-                                    refresh()
-                                }
-                            } catch (e: Exception) {
-                                runOnUiThread {
-                                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "SAVE"
-                                    AlertDialog.Builder(this).setTitle("Private save failed")
-                                        .setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show()
-                                }
-                            }
-                        }.start()
-
-                    }
-                }
-            }.show()
-    }
-
-    private fun categoryLabelsForAdmin(): Array<String> = arrayOf("Movies", "Live TV & Sports", "Series")
-
-    private fun publishAdminCatalog(endpoint: String, key: String, catalog: JSONObject, refresh: () -> Unit) {
-        Thread {
-            try {
-                val result = adminRequest(endpoint, key, "PUT", catalog)
-                val commit = result.optString("commit").takeIf { it.isNotBlank() && it != "null" }
-                runOnUiThread {
-                    AlertDialog.Builder(this)
-                        .setTitle("PUBLISH SUCCESSFUL")
-                        .setMessage(if (commit != null) "Catalog saved to GitHub.\nCommit: ${commit.take(12)}" else "Catalog saved to GitHub successfully.")
-                        .setPositiveButton("OK", null)
-                        .show()
-                    refreshRemoteMediaCatalog()
-                }
-            } catch (e: Exception) {
-                runOnUiThread { AlertDialog.Builder(this).setTitle("Publish failed")
-                    .setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() }
-            }
-        }.start()
-    }
-
     private fun showAboutScreen() {
         val info = packageManager.getPackageInfo(packageName, 0)
         val installedVersion = info.versionName ?: "Unknown"
         val installedCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 20, 28, 8) }
-        panel.addView(TextView(this).apply { text = "ULTIMATE PLAYER ADMIN"; textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(android.graphics.Color.WHITE) })
+        panel.addView(TextView(this).apply { text = "ULTIMATE PLAYER"; textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(android.graphics.Color.WHITE) })
         panel.addView(TextView(this).apply { text = "Installed Version: $installedVersion (Build $installedCode)"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 10, 0, 8) })
         val latestStatus = TextView(this).apply { text = "Latest Available Version: Tap Check for Updates"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 4, 0, 12) }
         panel.addView(latestStatus)
@@ -868,13 +477,13 @@ class MainActivity : AppCompatActivity() {
         panel.addView(Button(this).apply {
             text = "SHARE APP"
             setOnClickListener {
-                val downloadLink = "https://github.com/BDM012395/Ultimate-Player/releases/latest/download/Universal-Player-v0.7.1.apk"
+                val downloadLink = "https://github.com/BDM012395/Ultimate-Player/releases/latest/download/Ultimate-Player.apk"
                 val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Ultimate Player Admin")
-                    putExtra(android.content.Intent.EXTRA_TEXT, "Download Ultimate Player Admin:\n$downloadLink")
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Ultimate Player")
+                    putExtra(android.content.Intent.EXTRA_TEXT, "Download Ultimate Player:\n$downloadLink")
                 }
-                startActivity(android.content.Intent.createChooser(sendIntent, "Share Ultimate Player Admin"))
+                startActivity(android.content.Intent.createChooser(sendIntent, "Share Ultimate Player"))
             }
         })
         val aboutDialog = AlertDialog.Builder(this).setTitle("About").setView(panel).setPositiveButton("CLOSE", null).create()
