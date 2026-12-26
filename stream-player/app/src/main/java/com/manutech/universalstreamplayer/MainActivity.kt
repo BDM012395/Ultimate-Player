@@ -689,8 +689,15 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(8), 0, dp(4))
             })
         }
+        val scrollForm = ScrollView(this).apply {
+            isFillViewport = true
+            addView(form, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
         AlertDialog.Builder(this).setTitle(if (editing == null) "ADD ONLINE LINK" else "EDIT ONLINE LINK")
-            .setView(form).setNegativeButton("CANCEL", null).setPositiveButton("SAVE", null).create().also { dialog ->
+            .setView(scrollForm).setNegativeButton("CANCEL", null).setPositiveButton("SAVE", null).create().also { dialog ->
                 dialog.setOnShowListener {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         val name = title.text.toString().trim()
