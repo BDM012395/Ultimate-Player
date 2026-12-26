@@ -63,12 +63,12 @@ jobs:
 
       - name: Build debug APK
         working-directory: stream-player
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleAdminDebug assembleUserDebug
 
       - name: Verify APK
         run: |
           set -euo pipefail
-          APK="stream-player/app/build/outputs/apk/debug/app-debug.apk"
+          APK="stream-player/app/build/outputs/apk/user/debug/app-user-debug.apk"
           test -s "$APK"
           ls -lh "$APK"
           sha256sum "$APK"
@@ -81,7 +81,7 @@ jobs:
           NOVA_KEY_PASSWORD: ${{ env.NOVA_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          APK="stream-player/app/build/outputs/apk/debug/app-debug.apk"
+          APK="stream-player/app/build/outputs/apk/user/debug/app-user-debug.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           if [[ -n "${NOVA_KEYSTORE_PATH:-}" && -n "${NOVA_KEYSTORE_PASSWORD:-}" && -n "${NOVA_KEY_ALIAS:-}" && -n "${NOVA_KEY_PASSWORD:-}" ]]; then
             "$APKSIGNER" sign --ks "$NOVA_KEYSTORE_PATH" --ks-key-alias "$NOVA_KEY_ALIAS" --ks-pass "pass:$NOVA_KEYSTORE_PASSWORD" --key-pass "pass:$NOVA_KEY_PASSWORD" --out "$RUNNER_TEMP/Universal-Player-signed.apk" "$APK"
@@ -111,7 +111,8 @@ jobs:
           echo "version_code=$CODE" >> "$GITHUB_OUTPUT"
 
       - name: Prepare release APK
-        run: cp stream-player/app/build/outputs/apk/debug/app-debug.apk Universal-Player.apk
+        run: cp stream-player/app/build/outputs/apk/user/debug/app-user-debug.apk Universal-Player.apk
+          cp stream-player/app/build/outputs/apk/admin/debug/app-admin-debug.apk Universal-Player-Admin.apk
 
       - name: Publish latest APK release
         uses: softprops/action-gh-release@v2
@@ -120,7 +121,7 @@ jobs:
           name: Universal Player v${{ steps.app_version.outputs.version }}
           make_latest: true
           generate_release_notes: true
-          files: Universal-Player.apk
+          files: Universal-Player.apk,Universal-Player-Admin.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -129,6 +130,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Universal-Stream-Player-APK
-          path: stream-player/app/build/outputs/apk/debug/app-debug.apk
+          path: stream-player/app/build/outputs/apk/user/debug/app-user-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload private admin APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Universal-Player-Admin-APK
+          path: stream-player/app/build/outputs/apk/admin/debug/app-admin-debug.apk
           retention-days: 30
 
