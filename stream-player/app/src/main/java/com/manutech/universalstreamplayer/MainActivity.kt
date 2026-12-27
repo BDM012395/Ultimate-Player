@@ -680,6 +680,16 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFFB8C0CC.toInt())
             setPadding(0, dp(4), 0, dp(6))
         }
+        val category = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
+        }
+        category.setSelection(when (editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 })
+        val description = EditText(this).apply {
+            hint = "Description / synopsis (optional)"
+            setText(editing?.second?.optString("description") ?: "")
+            minLines = 2
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
         val detectMetadata = Button(this).apply {
             text = "लिंक से जानकारी लाएँ"
             isAllCaps = false
@@ -736,16 +746,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }.start()
             }
-        }
-        val category = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
-        }
-        category.setSelection(when (editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 })
-        val description = EditText(this).apply {
-            hint = "Description / synopsis (optional)"
-            setText(editing?.second?.optString("description") ?: "")
-            minLines = 2
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
         val year = EditText(this).apply {
             hint = "Release year (optional)"
