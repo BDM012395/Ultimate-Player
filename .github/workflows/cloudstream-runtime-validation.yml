@@ -89,19 +89,6 @@ jobs:
           fi
           echo "Release APK compilation completed."
 
-      - name: Verify real provider runtime on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          disable-animations: true
-          script: cd stream-player && gradle --no-daemon connectedDebugAndroidTest
-
       - name: Verify APK identity and NOVA certificate
         run: |
           set -euo pipefail
@@ -115,9 +102,27 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "com.manutech.universalplayer.clone"
           sha256sum "$APK"
 
+
+
       - name: Upload validation APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Ultimate-Player-runtime-validation-APK
           path: stream-player/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
+
+      - name: Verify real provider runtime on Android emulator
+        timeout-minutes: 15
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: cd stream-player && gradle --no-daemon connectedDebugAndroidTest
+
+
