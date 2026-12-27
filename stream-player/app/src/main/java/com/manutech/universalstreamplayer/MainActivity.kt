@@ -1156,7 +1156,7 @@ class MainActivity : AppCompatActivity() {
         // Full-bleed Radha-Krishna artwork is the app's opening brand identity.
         val splash = FrameLayout(this).apply { isClickable = true }
         splash.addView(ImageView(this).apply {
-            setImageResource(R.drawable.rk_background)
+            setImageResource(R.drawable.rk_background_hd)
             scaleType = ImageView.ScaleType.CENTER_CROP
             contentDescription = "Radha Krishna"
         }, FrameLayout.LayoutParams(-1, -1))
@@ -1172,7 +1172,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dpSplash(24), dpSplash(28), dpSplash(24), dpSplash(28))
         }
         content.addView(ImageView(this).apply {
-            setImageResource(R.drawable.rk_icon)
+            setImageResource(R.drawable.rk_emblem_hd)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Radha Krishna"
         }, LinearLayout.LayoutParams(dpSplash(112), dpSplash(112)))
@@ -2763,7 +2763,7 @@ class MainActivity : AppCompatActivity() {
                         } catch (_: Exception) { }
                     }.start()
                 } else {
-                    poster.setImageResource(R.drawable.nova_logo)
+                    poster.setImageResource(R.drawable.rk_emblem_hd)
                     poster.scaleType = ImageView.ScaleType.CENTER_INSIDE
                 }
                 card.addView(TextView(this).apply {
@@ -2825,7 +2825,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(-1, dp(250))
             scaleType = ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(0xFF202B3A.toInt())
-            setImageResource(R.drawable.nova_logo)
+            setImageResource(R.drawable.rk_emblem_hd)
             contentDescription = entry.title + " poster"
         }
         content.addView(poster)
