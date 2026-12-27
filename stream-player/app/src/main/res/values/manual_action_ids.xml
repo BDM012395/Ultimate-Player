@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="nova_download" type="id" />
+    <item name="nova_record_start" type="id" />
+    <item name="nova_record_stop" type="id" />
+</resources>
