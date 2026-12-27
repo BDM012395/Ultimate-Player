@@ -151,6 +151,20 @@ object ExtensionRuntime {
     fun loadInstalled(context: Context): List<LoadedExtension> {
         val directory = File(context.filesDir, "extensions")
         if (!directory.isDirectory) return emptyList()
+
+        // Recover a crash between preserving the old package and moving the new one.
+        directory.listFiles { file -> file.isFile && file.name.endsWith(".cs3.previous") }
+            ?.forEach { backupPackage ->
+                val packageName = backupPackage.name.removeSuffix(".previous")
+                val packageFile = File(directory, packageName)
+                val hashFile = File(directory, packageName + ".sha256")
+                val backupHash = File(directory, hashFile.name + ".previous")
+                if (!packageFile.exists()) {
+                    if (!hashFile.exists() && backupHash.isFile) backupHash.renameTo(hashFile)
+                    if (hashFile.isFile) backupPackage.renameTo(packageFile)
+                }
+            }
+
         return directory.listFiles { file ->
             file.isFile && file.extension.equals("cs3", ignoreCase = true)
         }?.sortedBy { it.name }?.mapNotNull { packageFile ->
