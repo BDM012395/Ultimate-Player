@@ -42,7 +42,16 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses
-          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Apply CI-only compile SDK compatibility override
+        working-directory: cloudstream-upstream
+        run: |
+          # The pinned upstream catalog declares API 37, which is not yet
+          # available in the hosted Android SDK image. The library itself
+          # requires no API-37-only symbols for this compatibility build.
+          sed -i 's/compileSdk = "37"/compileSdk = "36"/' gradle/libs.versions.toml
+          grep -E '^(compileSdk|targetSdk) =' gradle/libs.versions.toml
 
       - name: Build and publish CloudStream API library locally
         working-directory: cloudstream-upstream
