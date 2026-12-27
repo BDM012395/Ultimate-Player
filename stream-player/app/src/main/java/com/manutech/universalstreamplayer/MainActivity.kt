@@ -71,6 +71,9 @@ class MainActivity : AppCompatActivity() {
     private val pipSizeState = LinkedHashMap<View, Pair<Int, Int>>()
     private var pipRootContentPadding: IntArray? = null
     private var player: ExoPlayer? = null
+    @Volatile private var manualRecordingActive = false
+    @Volatile private var manualRecordingConnection: HttpURLConnection? = null
+    private var manualRecordingThread: Thread? = null
     @Volatile private var playbackRequestGeneration = 0
     private var currentPlaybackUri: Uri? = null
     private var currentPlaybackHeaders: Map<String, String> = emptyMap()
@@ -3775,6 +3778,9 @@ class MainActivity : AppCompatActivity() {
             pv.findViewById<ImageButton>(R.id.nova_fullscreen)?.setOnClickListener { if (isFullscreen) exitFullscreen() else enterFullscreen() }
             pv.findViewById<ImageButton>(R.id.nova_pip)?.setOnClickListener { enterMiniPlayer() }
             pv.findViewById<ImageButton>(R.id.nova_lock)?.setOnClickListener { togglePlayerControlsLock() }
+            pv.findViewById<ImageButton>(R.id.nova_download)?.setOnClickListener { downloadCurrentMedia() }
+            pv.findViewById<ImageButton>(R.id.nova_record_start)?.setOnClickListener { startManualRecording() }
+            pv.findViewById<ImageButton>(R.id.nova_record_stop)?.setOnClickListener { stopManualRecording() }
             val bottomPlayPause = pv.findViewById<ImageButton>(R.id.nova_bottom_play_pause)
             bottomPlayPause?.setOnClickListener { if (exo.isPlaying) exo.pause() else exo.play() }
             pv.findViewById<ImageButton>(R.id.nova_previous)?.setOnClickListener {
@@ -3888,6 +3894,120 @@ class MainActivity : AppCompatActivity() {
             pv.hideController()
             updatePictureInPictureParams()
         }
+    }
+
+    private fun downloadCurrentMedia() {
+        val uri = currentPlaybackUri
+        if (uri == null || uri.scheme !in listOf("http", "https")) {
+            Toast.makeText(this, "डाउनलोड के लिए इंटरनेट वीडियो लिंक उपलब्ध नहीं है।", Toast.LENGTH_LONG).show()
+            return
+        }
+        val path = uri.path.orEmpty().lowercase()
+        val mime = currentPlaybackMime.orEmpty().lowercase()
+        if (path.endsWith(".m3u8") || path.endsWith(".mpd") ||
+            mime.contains("mpegurl") || mime.contains("dash+xml")) {
+            Toast.makeText(this, "यह HLS/DASH adaptive stream है। इसे सामान्य फ़ाइल की तरह डाउनलोड नहीं किया जा सकता।", Toast.LENGTH_LONG).show()
+            return
+        }
+        val rawName = uri.lastPathSegment?.substringBefore('?').orEmpty().ifBlank { "Ultimate-Player-video" }
+        val safeName = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
+        val fileName = if (safeName.contains('.')) safeName else "$safeName.mp4"
+        try {
+            val request = android.app.DownloadManager.Request(uri)
+                .setTitle(fileName)
+                .setDescription("Downloading with Ultimate Player")
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
+            if (mime.isNotBlank()) request.setMimeType(mime)
+            currentPlaybackHeaders.forEach { (name, value) -> request.addRequestHeader(name, value) }
+            val manager = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+            manager.enqueue(request)
+            Toast.makeText(this, "डाउनलोड शुरू हो गया। Downloads फ़ोल्डर में मिलेगा।", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, "डाउनलोड शुरू नहीं हो सका: ${error.message.orEmpty()}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun startManualRecording() {
+        val uri = currentPlaybackUri
+        if (manualRecordingActive) {
+            Toast.makeText(this, "रिकॉर्डिंग पहले से चल रही है।", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (uri == null || uri.scheme !in listOf("http", "https")) {
+            Toast.makeText(this, "रिकॉर्डिंग के लिए सीधा इंटरनेट लाइव लिंक जरूरी है।", Toast.LENGTH_LONG).show()
+            return
+        }
+        val path = uri.path.orEmpty().lowercase()
+        val mime = currentPlaybackMime.orEmpty().lowercase()
+        if (path.endsWith(".m3u8") || path.endsWith(".mpd") ||
+            mime.contains("mpegurl") || mime.contains("dash+xml")) {
+            Toast.makeText(this, "यह HLS/DASH segmented stream है। इस रिकॉर्डिंग कंट्रोल से इसे रिकॉर्ड नहीं किया जा सकता।", Toast.LENGTH_LONG).show()
+            return
+        }
+        val folder = getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)
+        if (folder == null) {
+            Toast.makeText(this, "रिकॉर्डिंग स्टोरेज उपलब्ध नहीं है।", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!folder.exists()) folder.mkdirs()
+        val extension = if (path.endsWith(".ts")) ".ts" else ".recording"
+        val file = java.io.File(folder, "Ultimate-Player-${System.currentTimeMillis()}$extension")
+        manualRecordingActive = true
+        status.text = "Recording started…"
+        manualRecordingThread = Thread({
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15000
+                    readTimeout = 0
+                    instanceFollowRedirects = true
+                    currentPlaybackHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
+                    requestMethod = "GET"
+                }
+                manualRecordingConnection = connection
+                connection.connect()
+                val response = connection.responseCode
+                if (response !in 200..299) throw java.io.IOException("HTTP $response")
+                connection.inputStream.use { input ->
+                    java.io.FileOutputStream(file).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (manualRecordingActive) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count > 0) output.write(buffer, 0, count)
+                        }
+                        output.flush()
+                    }
+                }
+                runOnUiThread {
+                    if (file.exists() && file.length() > 0L) status.text = "Recording saved: ${file.name}"
+                    else status.text = "Recording stopped; no media data was received."
+                    Toast.makeText(this, if (file.length() > 0L) "रिकॉर्डिंग सेव हो गई।" else "रिकॉर्डिंग में डेटा नहीं मिला।", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                if (manualRecordingActive) runOnUiThread {
+                    status.text = "Recording failed: ${error.message.orEmpty()}"
+                    Toast.makeText(this, "रिकॉर्डिंग विफल: ${error.message.orEmpty()}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                manualRecordingActive = false
+                manualRecordingConnection = null
+                connection?.disconnect()
+            }
+        }, "ultimate-player-manual-recording").apply { isDaemon = true; start() }
+        Toast.makeText(this, "रिकॉर्डिंग शुरू हो गई।", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun stopManualRecording() {
+        if (!manualRecordingActive) {
+            Toast.makeText(this, "अभी कोई रिकॉर्डिंग चालू नहीं है।", Toast.LENGTH_SHORT).show()
+            return
+        }
+        manualRecordingActive = false
+        manualRecordingConnection?.disconnect()
+        status.text = "Stopping recording…"
+        Toast.makeText(this, "रिकॉर्डिंग बंद की जा रही है।", Toast.LENGTH_SHORT).show()
     }
 
     private fun copyCurrentPlaybackLink() {
@@ -4249,7 +4369,7 @@ class MainActivity : AppCompatActivity() {
         // when the user dismisses the PiP window with the system X).
         super.onStop()
     }
-    override fun onDestroy() { pv.player = null; player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() { stopManualRecording(); pv.player = null; player?.release(); player = null; super.onDestroy() }
 
     companion object {
         private const val ACTION_PIP_CLOSE = "com.manutech.universalstreamplayer.PIP_CLOSE"
