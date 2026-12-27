@@ -154,7 +154,6 @@ class MainActivity : AppCompatActivity() {
         WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
             ExtensionAutoUpdateWorker.WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, extensionUpdateRequest
         )
-        Thread({ runCatching { ExtensionRuntime.loadInstalled(applicationContext) } }, "extension-startup-loader").start()
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
