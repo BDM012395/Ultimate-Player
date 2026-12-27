@@ -310,28 +310,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        val spinner = findViewById<Spinner?>(R.id.home_provider_spinner) ?: return
-        homeSearchExecutor.execute {
-            val names = runCatching {
-                ExtensionRuntime.loadInstalled(applicationContext)
-                ExtensionRuntime.providerNames()
-            }.getOrDefault(emptyList())
-            homeProviderNames = names.distinct().sorted()
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                val choices = listOf("All Providers") + homeProviderNames
-                val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
-                    it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-                }
-                spinner.adapter = adapter
-                val selected = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
-                spinner.setSelection(choices.indexOf(selected).takeIf { it >= 0 } ?: 0, false)
-            }
-        }
-    }
-
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -1266,6 +1244,24 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) updatePictureInPictureParams()
+        val spinner = findViewById<Spinner?>(R.id.home_provider_spinner) ?: return
+        homeSearchExecutor.execute {
+            val names = runCatching {
+                ExtensionRuntime.loadInstalled(applicationContext)
+                ExtensionRuntime.providerNames()
+            }.getOrDefault(emptyList())
+            homeProviderNames = names.distinct().sorted()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val choices = listOf("All Providers") + homeProviderNames
+                val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
+                    it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                }
+                spinner.adapter = adapter
+                val selected = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+                spinner.setSelection(choices.indexOf(selected).takeIf { it >= 0 } ?: 0, false)
+            }
+        }
     }
 
     private fun showBrandSplash() {
@@ -2369,7 +2365,7 @@ class MainActivity : AppCompatActivity() {
                             setPadding(dp(14), dp(10), dp(14), dp(10))
                             setBackgroundColor(0xFF1C2634.toInt())
                             isClickable = true
-                            setOnClickListener(onClick)
+                            setOnClickListener { onClick() }
                         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
                     }
 
