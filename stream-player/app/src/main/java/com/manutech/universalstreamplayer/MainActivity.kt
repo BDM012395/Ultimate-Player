@@ -346,7 +346,7 @@ class MainActivity : AppCompatActivity() {
             action == android.content.Intent.ACTION_SEND ||
             action == android.content.Intent.ACTION_SEND_MULTIPLE) {
             if (sharedUri == null) {
-                val detail = "An external app opened Ultimate Player Admin but did not provide a media URL (action=$action, type=${incoming.type ?: "none"})."
+                val detail = "An external app opened Radha Krishna Admin but did not provide a media URL (action=$action, type=${incoming.type ?: "none"})."
                 status.text = detail
                 android.util.Log.e("UniversalPlayerIntent", "$detail extras=${incoming.extras?.keySet()?.joinToString() ?: "none"}")
                 Toast.makeText(this, "वीडियो लिंक नहीं मिली। Share/Open with में URL भेजें।", Toast.LENGTH_LONG).show()
@@ -442,7 +442,7 @@ class MainActivity : AppCompatActivity() {
             panel.addView(View(this).apply { setBackgroundColor(0xFF26364A.toInt()) }, LinearLayout.LayoutParams(-1, 1))
         }
         panel.addView(TextView(this).apply {
-            text = "ULTIMATE PLAYER ADMIN"; textSize = 19f; setTextColor(0xFF21D18B.toInt()); setPadding(12, 0, 0, 20)
+            text = "RADHA KRISHNA ADMIN"; textSize = 19f; setTextColor(0xFF21D18B.toInt()); setPadding(12, 0, 0, 20)
         })
         item("Home", "Back to the main screen") { rootScroll.smoothScrollTo(0, 0) }
         item("Settings", "App language, audio, subtitles, downloads, storage and more") {
@@ -850,7 +850,7 @@ class MainActivity : AppCompatActivity() {
         val installedVersion = info.versionName ?: "Unknown"
         val installedCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 20, 28, 8) }
-        panel.addView(TextView(this).apply { text = "ULTIMATE PLAYER ADMIN"; textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(android.graphics.Color.WHITE) })
+        panel.addView(TextView(this).apply { text = "RADHA KRISHNA ADMIN"; textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(android.graphics.Color.WHITE) })
         panel.addView(TextView(this).apply { text = "Installed Version: $installedVersion (Build $installedCode)"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 10, 0, 8) })
         val latestStatus = TextView(this).apply { text = "Latest Available Version: Tap Check for Updates"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 4, 0, 12) }
         panel.addView(latestStatus)
@@ -871,10 +871,10 @@ class MainActivity : AppCompatActivity() {
                 val downloadLink = "https://github.com/BDM012395/Ultimate-Player/releases/latest/download/Universal-Player-v0.7.1.apk"
                 val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Ultimate Player Admin")
-                    putExtra(android.content.Intent.EXTRA_TEXT, "Download Ultimate Player Admin:\n$downloadLink")
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Radha Krishna Admin")
+                    putExtra(android.content.Intent.EXTRA_TEXT, "Download Radha Krishna Admin:\n$downloadLink")
                 }
-                startActivity(android.content.Intent.createChooser(sendIntent, "Share Ultimate Player Admin"))
+                startActivity(android.content.Intent.createChooser(sendIntent, "Share Radha Krishna Admin"))
             }
         })
         val aboutDialog = AlertDialog.Builder(this).setTitle("About").setView(panel).setPositiveButton("CLOSE", null).create()
@@ -966,7 +966,7 @@ class MainActivity : AppCompatActivity() {
     private fun downloadAndInstallUpdate(apkUrl: String, button: Button, statusView: TextView) {
         button.isEnabled = false
         button.text = "DOWNLOADING..."
-        statusView.append("\\nDownloading update inside Ultimate Player Admin...")
+        statusView.append("\\nDownloading update inside Radha Krishna Admin...")
         Thread {
             var connection: HttpURLConnection? = null
             try {
@@ -1043,7 +1043,7 @@ class MainActivity : AppCompatActivity() {
             isClickable = true
         }
         splash.addView(ImageView(this).apply { setImageResource(R.drawable.nova_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dpSplash(148), dpSplash(148)))
-        splash.addView(TextView(this).apply { text = "ULTIMATE PLAYER ADMIN"; textSize = 25f; letterSpacing = 0.10f; gravity = android.view.Gravity.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(-1); setPadding(0, dpSplash(22), 0, dpSplash(10)) })
+        splash.addView(TextView(this).apply { text = "RADHA KRISHNA ADMIN"; textSize = 25f; letterSpacing = 0.10f; gravity = android.view.Gravity.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(-1); setPadding(0, dpSplash(22), 0, dpSplash(10)) })
         val made = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER }
         made.addView(TextView(this).apply { text = "MADE WITH "; textSize = 13f; setTextColor(0xFFE7EDF9.toInt()) })
         made.addView(TextView(this).apply { text = "♥"; textSize = 19f; setTextColor(0xFFFF304F.toInt()) })
@@ -1324,7 +1324,7 @@ class MainActivity : AppCompatActivity() {
             setSingleLine(true)
         }
         val linkInput = EditText(this).apply {
-            hint = "Stream URL या Ultimate Player Admin Playback Package paste करें"
+            hint = "Stream URL या Radha Krishna Admin Playback Package paste करें"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             minLines = 2
             maxLines = 5
@@ -3686,7 +3686,7 @@ class MainActivity : AppCompatActivity() {
             .put("clearKey", currentPlaybackClearKey)
         val clipboardText = "NOVA_PLAYBACK_V1:" + payload.toString()
         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Ultimate Player Admin playback package", clipboardText))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Radha Krishna Admin playback package", clipboardText))
         val details = buildList {
             add("Video URL")
             if (currentPlaybackHeaders.isNotEmpty()) add("request headers")
