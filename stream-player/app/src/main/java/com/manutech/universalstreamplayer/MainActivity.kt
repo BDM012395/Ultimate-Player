@@ -40,6 +40,10 @@ import androidx.work.WorkManager
 import com.manutech.universalstreamplayer.extensions.ExtensionAutoUpdateWorker
 import com.manutech.universalstreamplayer.extensions.ExtensionRuntime
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -135,6 +139,9 @@ class MainActivity : AppCompatActivity() {
         java.util.concurrent.LinkedBlockingQueue(160)
     ) { task -> Thread(task, "iptv-logo-loader").apply { isDaemon = true } }
     private val libraryPrefs by lazy { getSharedPreferences("nova_local_library", MODE_PRIVATE) }
+    private val homeSearchExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var homeSearchGeneration = 0
+    private val homeProviderPrefs by lazy { getSharedPreferences("home_provider_selection", MODE_PRIVATE) }
 
     private val playlistPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { importPlaylist(it) }
@@ -551,6 +558,9 @@ class MainActivity : AppCompatActivity() {
         item("Home", "Back to the main screen") { rootScroll.smoothScrollTo(0, 0) }
         item("Settings", "App language, audio, subtitles, downloads, storage and more") {
             startActivity(android.content.Intent(this, PlayerSettingsActivity::class.java))
+        }
+        item("Providers", "Browse installed providers and choose the Home Search source") {
+            startActivity(android.content.Intent(this, ProvidersActivity::class.java))
         }
         item("Extensions & Providers", "Manage repositories, install providers and search sources") {
             startActivity(android.content.Intent(this, ExtensionsActivity::class.java))
@@ -2269,14 +2279,51 @@ class MainActivity : AppCompatActivity() {
     private fun installHomeSearch() {
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val searchBox = findViewById<EditText>(R.id.home_search_box)
+        val providerSpinner = findViewById<Spinner>(R.id.home_provider_spinner)
         val results = findViewById<LinearLayout>(R.id.home_search_results)
         val handler = android.os.Handler(mainLooper)
         var pending: Runnable? = null
+        var providerNames = emptyList<String>()
+        var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+
+        fun updateProviderChoices(names: List<String>) {
+            providerNames = names.distinct().sorted()
+            val choices = listOf("All Providers") + providerNames
+            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
+                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            providerSpinner.adapter = adapter
+            if (selectedProvider !in choices) selectedProvider = "All Providers"
+            providerSpinner.setSelection(choices.indexOf(selectedProvider).coerceAtLeast(0), false)
+            homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
+        }
+
+        providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedProvider = parent?.getItemAtPosition(position)?.toString() ?: "All Providers"
+                homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
+                searchBox.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { query ->
+                    searchBox.setText(query)
+                    searchBox.setSelection(query.length)
+                }
+            }
+        }
+
+        homeSearchExecutor.execute {
+            runCatching {
+                ExtensionRuntime.loadInstalled(applicationContext)
+                ExtensionRuntime.providerNames()
+            }.onSuccess { names -> runOnUiThread { updateProviderChoices(names) } }
+                .onFailure { android.util.Log.w("UltimateHomeSearch", "Provider list unavailable", it) }
+        }
+
         searchBox.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 pending?.let { handler.removeCallbacks(it) }
                 val query = s?.toString()?.trim().orEmpty()
+                val generation = ++homeSearchGeneration
                 val task = Runnable {
                     results.removeAllViews()
                     if (query.isBlank()) {
@@ -2284,48 +2331,159 @@ class MainActivity : AppCompatActivity() {
                         return@Runnable
                     }
                     val normalized = query.lowercase()
-                    val matches = libraryEntries.filter { entry ->
+                    val localMatches = libraryEntries.filter { entry ->
                         val searchable = listOf(entry.title, entry.category, entry.language, entry.seriesName, entry.seasonName).joinToString(" ").lowercase()
                         searchable.contains(normalized) ||
                             (normalized in listOf("cricket", "क्रिकेट") && listOf("sport", "cricket", "live").any { searchable.contains(it) }) ||
                             (normalized in listOf("live tv", "livetv", "टीवी") && entry.category.startsWith("IPTV: ")) ||
                             (normalized in listOf("रामायण", "ramayan", "ramayana") && listOf("ram", "ramayan", "myth", "devotional", "bhakti").any { searchable.contains(it) })
                     }.distinctBy { it.uri }.take(15)
-                    if (matches.isEmpty()) {
+
+                    fun addResult(title: String, detail: String, onClick: () -> Unit) {
                         results.addView(TextView(this@MainActivity).apply {
-                            text = "कोई संबंधित चैनल या वीडियो नहीं मिला"
-                            setTextColor(0xFFD9C6E8.toInt())
-                            setPadding(dp(14), dp(12), dp(14), dp(12))
-                        })
-                    } else {
-                        matches.forEach { entry ->
-                            results.addView(TextView(this@MainActivity).apply {
-                                text = "▶  ${entry.title}\n     ${entry.category.removePrefix("IPTV: ")}"
-                                textSize = 14f
-                                setTextColor(0xFFFFFFFF.toInt())
-                                setPadding(dp(14), dp(10), dp(14), dp(10))
-                                setBackgroundColor(0xFF1C2634.toInt())
-                                isClickable = true
-                                setOnClickListener {
-                                    results.visibility = View.GONE
-                                    searchBox.clearFocus()
-                                    ensurePlayerAttachedToHome()
-                                    try {
-                                        setPlayerOnlyVisible(true)
-                                        play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
-                                    } catch (e: Exception) {
-                                        Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+                            text = "▶  $title\n     $detail"
+                            textSize = 14f
+                            setTextColor(0xFFFFFFFF.toInt())
+                            setPadding(dp(14), dp(10), dp(14), dp(10))
+                            setBackgroundColor(0xFF1C2634.toInt())
+                            isClickable = true
+                            setOnClickListener(onClick)
+                        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+                    }
+
+                    localMatches.forEach { entry ->
+                        addResult(entry.title, "Local · ${entry.category.removePrefix("IPTV: ")}") {
+                            results.visibility = View.GONE
+                            searchBox.clearFocus()
+                            ensurePlayerAttachedToHome()
+                            runCatching {
+                                setPlayerOnlyVisible(true)
+                                play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
+                            }.onFailure { Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show() }
                         }
                     }
                     results.visibility = View.VISIBLE
+                    val providers = if (selectedProvider == "All Providers") providerNames else listOf(selectedProvider)
+                    if (providers.isEmpty()) {
+                        if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                            text = "कोई लोकल परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
+                            setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                        })
+                        return@Runnable
+                    }
+                    results.addView(TextView(this@MainActivity).apply {
+                        text = "CloudStream providers खोजे जा रहे हैं…"
+                        setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(8), dp(14), dp(8))
+                    })
+                    homeSearchExecutor.execute {
+                        val providerResults = mutableListOf<ExtensionRuntime.ProviderSearchResult>()
+                        val failures = mutableListOf<String>()
+                        providers.forEach { provider ->
+                            try {
+                                val taskResult = ExtensionRuntime.search(provider, query)
+                                // search() is suspend; it is resumed through the continuation below.
+                                providerResults.addAll(taskResult)
+                            } catch (error: Throwable) {
+                                failures.add(provider)
+                                android.util.Log.w("UltimateHomeSearch", "Search failed for $provider", error)
+                            }
+                        }
+                        runOnUiThread {
+                            if (generation != homeSearchGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                            val loading = (0 until results.childCount).map { results.getChildAt(it) }
+                                .firstOrNull { (it as? TextView)?.text?.toString()?.contains("खोजे जा रहे हैं") == true }
+                            loading?.let { results.removeView(it) }
+                            providerResults.distinctBy { it.providerName + "|" + it.url }.take(30).forEach { item ->
+                                addResult(item.title, "${item.providerName} · ${item.mediaType ?: "Media"}") {
+                                    results.visibility = View.GONE
+                                    searchBox.clearFocus()
+                                    resolveHomeProviderResult(item)
+                                }
+                            }
+                            if (providerResults.isEmpty() && localMatches.isEmpty()) {
+                                results.addView(TextView(this@MainActivity).apply {
+                                    text = if (failures.isNotEmpty()) "Provider खोज पूरी नहीं हो सकी। Extensions & Providers में provider status जाँचें।" else "कोई संबंधित चैनल या वीडियो नहीं मिला।"
+                                    setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                                })
+                            } else if (failures.isNotEmpty()) {
+                                results.addView(TextView(this@MainActivity).apply {
+                                    text = "${failures.size} provider(s) से परिणाम नहीं मिले।"
+                                    setTextColor(0xFFB8C0CC.toInt()); setPadding(dp(14), dp(8), dp(14), dp(8))
+                                })
+                            }
+                        }
+                    }
                 }
                 pending = task
-                handler.postDelayed(task, 160)
+                handler.postDelayed(task, 450)
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+    }
+
+    private fun <T> runHomeSuspend(block: suspend () -> T, callback: (Result<T>) -> Unit) {
+        block.startCoroutine(object : Continuation<T> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(result: Result<T>) { callback(result) }
+        })
+    }
+
+    private fun resolveHomeProviderResult(item: ExtensionRuntime.ProviderSearchResult) {
+        Toast.makeText(this, "Resolving ${item.title} · ${item.providerName}", Toast.LENGTH_SHORT).show()
+        homeSearchExecutor.execute {
+            runHomeSuspend({ ExtensionRuntime.resolve(item.providerName, item.url) }) { result ->
+                runOnUiThread {
+                    result.onFailure {
+                        AlertDialog.Builder(this).setTitle("Source resolution failed")
+                            .setMessage(it.message ?: it.javaClass.simpleName).setPositiveButton("OK", null).show()
+                    }.onSuccess { streams ->
+                        if (streams.isEmpty()) {
+                            AlertDialog.Builder(this).setTitle("No playable streams")
+                                .setMessage("इस provider ने इस title के लिए कोई playable link नहीं दिया।")
+                                .setPositiveButton("OK", null).show()
+                        } else {
+                            val labels = streams.map { stream ->
+                                listOf(stream.sourceName, stream.quality?.let { "${it}p" }, stream.streamType)
+                                    .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+                            }.toTypedArray()
+                            AlertDialog.Builder(this).setTitle(item.title)
+                                .setItems(labels) { _, index -> playHomeResolvedStream(item.title, streams[index]) }
+                                .setNegativeButton("CLOSE", null).show()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun playHomeResolvedStream(title: String, stream: ExtensionRuntime.ResolvedStream) {
+        val headers = JSONObject()
+        stream.headers.forEach { (key, value) -> headers.put(key, value) }
+        stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
+        val drm = JSONObject()
+        stream.drmUuid?.let { drm.put("uuid", it) }
+        stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
+        stream.drmKid?.let { drm.put("kid", it) }
+        stream.drmKey?.let { drm.put("key", it) }
+        stream.drmKeyType?.let { drm.put("kty", it) }
+        val subtitleArray = JSONArray()
+        stream.subtitles.forEach { subtitle ->
+            subtitleArray.put(JSONObject().put("language", subtitle.language).put("url", subtitle.url))
+        }
+        val mime = when (stream.streamType?.uppercase()) {
+            "M3U8" -> "application/x-mpegURL"
+            "DASH" -> "application/dash+xml"
+            else -> null
+        }
+        startActivity(android.content.Intent(this, MainActivity::class.java).apply {
+            action = "com.manutech.universalstreamplayer.PLAY_STREAM"
+            putExtra("media_url", stream.url)
+            putExtra("media_title", title)
+            putExtra("media_mime", mime)
+            putExtra("media_referer", stream.referer)
+            putExtra("media_headers", headers.toString())
+            if (subtitleArray.length() > 0) putExtra("media_subtitles", subtitleArray.toString())
+            if (stream.drmUuid != null) putExtra("universal_player_drm", drm.toString())
         })
     }
 
