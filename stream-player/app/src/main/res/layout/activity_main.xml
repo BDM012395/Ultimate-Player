@@ -21,9 +21,14 @@
     android:contentDescription="Open app menu" android:src="@android:drawable/ic_menu_sort_by_size"
     android:tint="#FFFFFF" android:backgroundTint="#352044" android:padding="10dp"/>
   </LinearLayout>
-  <FrameLayout android:id="@+id/player_container" android:layout_width="match_parent" android:layout_height="230dp" android:background="#000000">
+  <FrameLayout android:id="@+id/player_container" android:layout_width="match_parent" android:layout_height="190dp" android:layout_marginTop="4dp" android:background="#160F1C">
    <androidx.media3.ui.PlayerView android:id="@+id/player_view" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="#000000" app:use_controller="true" app:show_buffering="when_playing" app:resize_mode="fit" app:surface_type="texture_view" app:controller_layout_id="@layout/nova_player_controls"/>
+    android:background="#000000" app:use_controller="true" app:show_buffering="when_playing" app:resize_mode="fit" app:surface_type="texture_view"  app:controller_layout_id="@layout/nova_player_controls"/>
+   <LinearLayout android:id="@+id/player_empty_state" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:background="#E6110D18" android:clickable="false" android:focusable="false">
+    <ImageView android:layout_width="46dp" android:layout_height="46dp" android:src="@drawable/rk_icon" android:alpha="0.88" android:scaleType="centerCrop" android:contentDescription="Ultimate Player"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ULTIMATE PLAYER" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="14sp" android:paddingTop="8dp" android:letterSpacing="0.08"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="अपना वीडियो या स्ट्रीम चुनें" android:textColor="#D9C6E8" android:textSize="11sp" android:paddingTop="3dp"/>
+   </LinearLayout>
   </FrameLayout>
   <TextView android:id="@+id/status_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ready to play" android:textColor="#E3D3EF" android:textSize="11sp" android:paddingTop="8dp" android:paddingBottom="7dp"/>
   <EditText android:id="@+id/url_input" android:layout_width="1dp" android:layout_height="1dp" android:visibility="gone" android:inputType="textUri"/>
