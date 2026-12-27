@@ -80,7 +80,7 @@ class ExtensionsActivity : AppCompatActivity() {
         if (repositoryUrls.isEmpty()) {
             repositoryUrls.addAll(
                 listOf(
-                    "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json",
+                    "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json",
                     "https://raw.githubusercontent.com/self-similarity/MegaRepo/builds/repo.json",
                     "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json"
                 )
