@@ -1532,12 +1532,12 @@ class MainActivity : AppCompatActivity() {
             homeProviderNames = names.distinct().sorted()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                val choices = listOf("All Providers") + homeProviderNames
+                val choices = listOf("None", "All Providers") + homeProviderNames
                 val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
                     it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                 }
                 spinner.adapter = adapter
-                val selected = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+                val selected = homeProviderPrefs.getString("selected_provider", "None") ?: "None"
                 spinner.setSelection(choices.indexOf(selected).takeIf { it >= 0 } ?: 0, false)
             }
         }
@@ -2609,16 +2609,16 @@ class MainActivity : AppCompatActivity() {
         val results = findViewById<LinearLayout>(R.id.home_search_results)
         val handler = android.os.Handler(mainLooper)
         var pending: Runnable? = null
-        var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+        var selectedProvider = homeProviderPrefs.getString("selected_provider", "None") ?: "None"
 
         fun updateProviderChoices(names: List<String>) {
-            homeProviderNames = names.distinct().sorted()
-            val choices = listOf("All Providers") + homeProviderNames
+            homeProviderNames = names.distinct().filter { it.isNotBlank() }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+            val choices = listOf("None", "All Providers") + homeProviderNames
             val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
                 it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             }
             providerSpinner.adapter = adapter
-            if (selectedProvider !in choices) selectedProvider = "All Providers"
+            if (selectedProvider !in choices) selectedProvider = "None"
             providerSpinner.setSelection(choices.indexOf(selectedProvider).coerceAtLeast(0), false)
             homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
         }
@@ -2626,11 +2626,21 @@ class MainActivity : AppCompatActivity() {
         providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                selectedProvider = parent?.getItemAtPosition(position)?.toString() ?: "All Providers"
+                selectedProvider = parent?.getItemAtPosition(position)?.toString() ?: "None"
                 homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
-                searchBox.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { query ->
-                    searchBox.setText(query)
-                    searchBox.setSelection(query.length)
+                // None keeps the normal Ultimate Player home screen active.
+                // Provider browsing/search is activated only after an explicit choice.
+                if (selectedProvider == "None") {
+                    ++homeSearchGeneration
+                    results.removeAllViews()
+                    results.visibility = View.GONE
+                } else {
+                    val query = searchBox.text?.toString()?.trim().orEmpty()
+                    if (query.isNotBlank()) {
+                        searchBox.setText("")
+                        searchBox.setText(query)
+                        searchBox.setSelection(query.length)
+                    }
                 }
             }
         }
@@ -2655,15 +2665,8 @@ class MainActivity : AppCompatActivity() {
                         results.visibility = View.GONE
                         return@Runnable
                     }
-                    val normalized = query.lowercase()
-                    val localMatches = libraryEntries.filter { entry ->
-                        val searchable = listOf(entry.title, entry.category, entry.language, entry.seriesName, entry.seasonName).joinToString(" ").lowercase()
-                        searchable.contains(normalized) ||
-                            (normalized in listOf("cricket", "क्रिकेट") && listOf("sport", "cricket", "live").any { searchable.contains(it) }) ||
-                            (normalized in listOf("live tv", "livetv", "टीवी") && entry.category.startsWith("IPTV: ")) ||
-                            (normalized in listOf("रामायण", "ramayan", "ramayana") && listOf("ram", "ramayan", "myth", "devotional", "bhakti").any { searchable.contains(it) })
-                    }.distinctBy { it.uri }.take(15)
-
+                    // Home Search is exclusively for installed CloudStream providers.
+                    // Personal IPTV/M3U/catalog entries remain in their own library screens.
                     fun addResult(title: String, detail: String, onClick: () -> Unit) {
                         results.addView(TextView(this@MainActivity).apply {
                             text = "▶  $title\n     $detail"
@@ -2676,21 +2679,17 @@ class MainActivity : AppCompatActivity() {
                         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
                     }
 
-                    localMatches.forEach { entry ->
-                        addResult(entry.title, "Local · ${entry.category.removePrefix("IPTV: ")}") {
-                            results.visibility = View.GONE
-                            searchBox.clearFocus()
-                            ensurePlayerAttachedToHome()
-                            runCatching {
-                                setPlayerOnlyVisible(true)
-                                play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
-                            }.onFailure { Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show() }
-                        }
-                    }
                     results.visibility = View.VISIBLE
+                    if (selectedProvider == "None") {
+                        results.addView(TextView(this@MainActivity).apply {
+                            text = "Provider कंटेंट देखने के लिए ऊपर All Providers या कोई एक Provider चुनें।"
+                            setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                        })
+                        return@Runnable
+                    }
                     val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
                     if (providers.isEmpty()) {
-                        if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                        results.addView(TextView(this@MainActivity).apply {
                             text = "कोई लोकल परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
                             setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                         })
@@ -2715,7 +2714,7 @@ class MainActivity : AppCompatActivity() {
                                             resolveHomeProviderResult(item)
                                         }
                                     }
-                                    if (providerResults.isEmpty() && localMatches.isEmpty()) {
+                                    if (providerResults.isEmpty()) {
                                         results.addView(TextView(this@MainActivity).apply {
                                             text = if (failures.isNotEmpty()) "Provider खोज पूरी नहीं हो सकी। Extensions & Providers में provider status जाँचें।" else "कोई संबंधित चैनल या वीडियो नहीं मिला।"
                                             setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -2727,7 +2726,7 @@ class MainActivity : AppCompatActivity() {
                                         })
                                     }
                                 }.onFailure { error ->
-                                    if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                                    results.addView(TextView(this@MainActivity).apply {
                                         text = "Provider search error: ${error.message ?: error.javaClass.simpleName}"
                                         setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                                     })
