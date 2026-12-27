@@ -73,11 +73,11 @@ jobs:
             -o "$RUNNER_TEMP/radha-krishna-original.jpg"
           identify "$RUNNER_TEMP/radha-krishna-original.jpg"
           # Full-screen portrait artwork: preserve the source's native detail, crop only to phone portrait ratio.
-          magick "$RUNNER_TEMP/radha-krishna-original.jpg" -auto-orient -resize "1080x1920^" -gravity center -extent 1080x1920 -strip -quality 94 "$RES/drawable-nodpi/rk_background_hd.jpg"
+          convert "$RUNNER_TEMP/radha-krishna-original.jpg" -auto-orient -resize "1080x1920^" -gravity center -extent 1080x1920 -strip -quality 94 "$RES/drawable-nodpi/rk_background_hd.jpg"
           # Dedicated square icon crop, generated from the high-resolution original rather than enlarging a tiny logo.
-          magick "$RUNNER_TEMP/radha-krishna-original.jpg" -auto-orient -resize "768x768^" -gravity center -extent 768x768 -strip -quality 94 "$RES/drawable-nodpi/rk_icon_hd.jpg"
+          convert "$RUNNER_TEMP/radha-krishna-original.jpg" -auto-orient -resize "768x768^" -gravity center -extent 768x768 -strip -quality 94 "$RES/drawable-nodpi/rk_icon_hd.jpg"
           # Separate menu artwork sized for the navigation drawer.
-          magick "$RUNNER_TEMP/radha-krishna-original.jpg" -auto-orient -resize "900x1600^" -gravity center -extent 900x1600 -strip -quality 92 "$RES/drawable-nodpi/rk_menu_hd.jpg"
+          convert "$RUNNER_TEMP/radha-krishna-original.jpg" -auto-orient -resize "900x1600^" -gravity center -extent 900x1600 -strip -quality 92 "$RES/drawable-nodpi/rk_menu_hd.jpg"
           identify "$RES/drawable-nodpi/rk_background_hd.jpg" "$RES/drawable-nodpi/rk_icon_hd.jpg" "$RES/drawable-nodpi/rk_menu_hd.jpg"
           cat > "$RES/drawable-nodpi/RADHA_KRISHNA_ARTWORK_LICENSE.txt" <<'EOF'
           Radha-Krishna Kalighat Painting
