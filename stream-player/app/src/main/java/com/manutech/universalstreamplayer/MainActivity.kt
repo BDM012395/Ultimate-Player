@@ -2333,7 +2333,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { closeIptvScreen() }
         })
         screen.addView(header)
-        screen.addView(playerContainer, LinearLayout.LayoutParams(-1, dp(230)))
+        screen.addView(playerContainer, LinearLayout.LayoutParams(-1, dp(280)))
         manualActionBar?.let { screen.addView(it, LinearLayout.LayoutParams(-1, dp(38))) }
 
         val categoryStrip = HorizontalScrollView(this).apply {
@@ -2835,7 +2835,7 @@ class MainActivity : AppCompatActivity() {
         if (originalParent != null) {
             (playerContainer.parent as? android.view.ViewGroup)?.removeView(playerContainer)
             originalParent.addView(rootScroll, android.view.ViewGroup.LayoutParams(-1, -1))
-            rootContent.addView(playerContainer, 1, LinearLayout.LayoutParams(-1, (230 * resources.displayMetrics.density).toInt()))
+            rootContent.addView(playerContainer, 1, LinearLayout.LayoutParams(-1, (280 * resources.displayMetrics.density).toInt()))
             manualActionBar?.let { bar -> (bar.parent as? android.view.ViewGroup)?.removeView(bar); rootContent.addView(bar, 2) }
             val playbackStillActive = currentPlaybackUri != null && player?.let {
                 it.mediaItemCount > 0 && it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED
@@ -3700,13 +3700,26 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("Volume").setView(box).setPositiveButton("Done", null).show()
     }
 
+    // Match PiP proportions to the actual stream. A fixed 16:9 ratio letterboxes
+    // portrait videos and makes the visible picture appear unnecessarily small.
+    private fun currentPictureInPictureAspectRatio(): Rational {
+        val size = player?.videoSize
+        val rawRatio = if (size != null && size.width > 0 && size.height > 0) {
+            (size.width * size.pixelWidthHeightRatio.toDouble()) / size.height.toDouble()
+        } else {
+            16.0 / 9.0
+        }
+        val ratio = rawRatio.coerceIn(1.0 / 2.39, 2.39)
+        return Rational((ratio * 1000.0).toInt().coerceAtLeast(1), 1000)
+    }
+
     private fun updatePictureInPictureParams() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !::pv.isInitialized) return
         val exo = player
         val canEnter = exo != null && exo.playWhenReady &&
             (exo.playbackState == Player.STATE_READY || exo.playbackState == Player.STATE_BUFFERING)
         val builder = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
+            .setAspectRatio(currentPictureInPictureAspectRatio())
             .setActions(buildPipActions())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setSeamlessResizeEnabled(true)
@@ -3730,7 +3743,7 @@ class MainActivity : AppCompatActivity() {
             pipRequestInProgress = true
             val entered = enterPictureInPictureMode(
                 PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
+                    .setAspectRatio(currentPictureInPictureAspectRatio())
                     .setActions(buildPipActions())
                     .build()
             )
@@ -4396,7 +4409,7 @@ class MainActivity : AppCompatActivity() {
             rootContent.addView(
                 playerContainer,
                 targetIndex.coerceAtMost(rootContent.childCount),
-                LinearLayout.LayoutParams(-1, (230 * resources.displayMetrics.density).toInt())
+                LinearLayout.LayoutParams(-1, (280 * resources.displayMetrics.density).toInt())
             )
         }
         findViewById<View?>(R.id.home_search_results)?.visibility = View.GONE
@@ -5329,7 +5342,7 @@ class MainActivity : AppCompatActivity() {
         rootScroll.scrollTo(0, 0)
         rootScroll.visibility = View.GONE
         // Detach the video surface from the scrolling home page. This guarantees
-        // fullscreen uses the actual window bounds, not the 230dp home tile.
+        // fullscreen uses the actual window bounds, not the 280dp home tile.
         fullscreenOriginalParent = playerContainer.parent as? android.view.ViewGroup
         fullscreenOriginalIndex = fullscreenOriginalParent?.indexOfChild(playerContainer) ?: -1
         fullscreenOriginalLayoutParams = playerContainer.layoutParams
