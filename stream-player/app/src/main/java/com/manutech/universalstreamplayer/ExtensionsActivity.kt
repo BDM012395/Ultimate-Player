@@ -281,10 +281,11 @@ class ExtensionsActivity : Activity() {
             message("Enter a search", "Type a title or channel name.")
             return
         }
+        clearSearchResults()
         searchSection.addView(label("Searching…", 12, 0xFFB8C0CC.toInt()))
         worker.execute {
             runSuspend({ ExtensionRuntime.search(provider, query) }) { result ->
-                searchSection.removeViews(searchSection.childCount - 1, 1)
+                clearSearchResults()
                 result.onSuccess { items ->
                     items.forEach { item ->
                         searchSection.addView(actionButton(item.title, item.mediaType) {
@@ -294,6 +295,12 @@ class ExtensionsActivity : Activity() {
                     if (items.isEmpty()) searchSection.addView(label("No results found.", 13, 0xFFB8C0CC.toInt()))
                 }.onFailure { message("Search failed", it.message ?: it.javaClass.simpleName) }
             }
+        }
+    }
+
+    private fun clearSearchResults() {
+        if (searchSection.childCount > 3) {
+            searchSection.removeViews(3, searchSection.childCount - 3)
         }
     }
 
