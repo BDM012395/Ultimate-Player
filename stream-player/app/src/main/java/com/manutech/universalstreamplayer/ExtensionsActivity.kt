@@ -319,7 +319,9 @@ class ExtensionsActivity : Activity() {
                         }.toTypedArray()
                         AlertDialog.Builder(this)
                             .setTitle("Choose stream")
-                            .setItems(labels) { _, index -> playStream(title, streams[index]) }
+                            .setItems(labels) { _, index ->
+                                showResolvedStreamActions(title, streams[index], mediaType)
+                            }
                             .setPositiveButton("Add first stream to Admin Catalog") { _, _ -> addStreamToCatalog(title, streams.first(), mediaType) }
                             .setNeutralButton("Copy all stream URLs") { _, _ ->
                                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -377,6 +379,81 @@ class ExtensionsActivity : Activity() {
             action = "com.manutech.universalstreamplayer.ADD_TO_CATALOG"
             putExtra("admin_catalog_prefill", prefill.toString())
         })
+        finish()
+    }
+
+    private fun showResolvedStreamActions(
+        title: String,
+        stream: ExtensionRuntime.ResolvedStream,
+        mediaType: String?
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(stream.sourceName)
+            .setItems(arrayOf("Play in Ultimate Player", "Add to Admin Catalog", "Copy stream URL")) { _, action ->
+                when (action) {
+                    0 -> playStream(title, stream)
+                    1 -> openAdminCatalogPrefill(title, stream, mediaType)
+                    2 -> {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Stream URL", stream.url))
+                        message("Copied", "Stream URL copied.")
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun openAdminCatalogPrefill(
+        title: String,
+        stream: ExtensionRuntime.ResolvedStream,
+        mediaType: String?
+    ) {
+        val mime = when (stream.streamType?.uppercase()) {
+            "M3U8" -> "application/x-mpegURL"
+            "DASH" -> "application/dash+xml"
+            else -> null
+        }
+        val headers = JSONObject()
+        stream.headers.forEach { (key, value) -> headers.put(key, value) }
+        stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
+
+        // The public catalog must never receive a content key. Only the
+        // authorized DRM scheme/license metadata is offered for review.
+        val safeDrm = JSONObject()
+        stream.drmUuid?.let { safeDrm.put("uuid", it) }
+        stream.drmLicenseUrl?.let { safeDrm.put("licenseUrl", it) }
+        stream.drmKeyType?.let { safeDrm.put("kty", it) }
+        if (safeDrm.length() > 0 && headers.length() > 0) {
+            safeDrm.put("licenseRequestHeaders", JSONObject(headers.toString()))
+        }
+
+        val playbackPackage = JSONObject()
+            .put("url", stream.url)
+            .put("title", title)
+            .put("mimeType", mime)
+            .put("headers", headers)
+        if (safeDrm.length() > 0) playbackPackage.put("drm", safeDrm)
+
+        val category = when {
+            mediaType?.contains("live", true) == true -> "videos"
+            mediaType?.contains("series", true) == true ||
+                mediaType?.contains("tv", true) == true -> "series"
+            else -> "movies"
+        }
+        val prefill = JSONObject()
+            .put("title", title)
+            .put("package", "NOVA_PLAYBACK_V1:${playbackPackage}")
+            .put("streamUrl", stream.url)
+            .put("mimeType", mime)
+            .put("headers", headers)
+            .put("category", category)
+        if (safeDrm.length() > 0) prefill.put("drm", safeDrm)
+
+        val intent = Intent(this, MainActivity::class.java).apply {
+            action = "com.manutech.universalstreamplayer.ADD_TO_CATALOG"
+            putExtra("admin_catalog_prefill", prefill.toString())
+        }
+        startActivity(intent)
         finish()
     }
 
