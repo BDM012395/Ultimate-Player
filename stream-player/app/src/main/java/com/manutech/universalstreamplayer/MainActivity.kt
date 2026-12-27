@@ -3969,14 +3969,19 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (uri == null || uri.scheme !in listOf("http", "https")) {
-            Toast.makeText(this, "रिकॉर्डिंग के लिए सीधा इंटरनेट लाइव लिंक जरूरी है।", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "रिकॉर्डिंग के लिए इंटरनेट मीडिया लिंक जरूरी है।", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (currentPlaybackDrmPackage != null || currentPlaybackClearKey != null) {
+            Toast.makeText(this, "इस मीडिया पर DRM/ClearKey सुरक्षा कॉन्फ़िगर है। रिकॉर्डिंग शुरू नहीं की गई।", Toast.LENGTH_LONG).show()
             return
         }
         val path = uri.path.orEmpty().lowercase()
         val mime = currentPlaybackMime.orEmpty().lowercase()
-        if (path.endsWith(".m3u8") || path.endsWith(".mpd") ||
-            mime.contains("mpegurl") || mime.contains("dash+xml")) {
-            Toast.makeText(this, "यह HLS/DASH segmented stream है। इस रिकॉर्डिंग कंट्रोल से इसे रिकॉर्ड नहीं किया जा सकता।", Toast.LENGTH_LONG).show()
+        val isHls = path.endsWith(".m3u8") || mime.contains("mpegurl")
+        val isDash = path.endsWith(".mpd") || mime.contains("dash+xml")
+        if (isDash) {
+            Toast.makeText(this, "DASH रिकॉर्डिंग अभी उपलब्ध नहीं है। सामान्य और HLS रिकॉर्डिंग उपलब्ध लिंक पर जाँची जा सकती है।", Toast.LENGTH_LONG).show()
             return
         }
         val folder = getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)
@@ -3984,41 +3989,57 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "रिकॉर्डिंग स्टोरेज उपलब्ध नहीं है।", Toast.LENGTH_LONG).show()
             return
         }
-        if (!folder.exists()) folder.mkdirs()
-        val extension = if (path.endsWith(".ts")) ".ts" else ".recording"
-        val file = java.io.File(folder, "Ultimate-Player-${System.currentTimeMillis()}$extension")
+        if (!folder.exists() && !folder.mkdirs()) {
+            Toast.makeText(this, "रिकॉर्डिंग फ़ोल्डर नहीं बन सका।", Toast.LENGTH_LONG).show()
+            return
+        }
         manualRecordingActive = true
         refreshManualRecordingButtons()
-        status.text = "Recording started…"
+        status.text = if (isHls) "HLS recording started…" else "Recording started…"
         manualRecordingThread = Thread({
-            var connection: HttpURLConnection? = null
+            var outputFile: java.io.File? = null
             try {
-                connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15000
-                    readTimeout = 0
-                    instanceFollowRedirects = true
-                    currentPlaybackHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
-                    requestMethod = "GET"
-                }
-                manualRecordingConnection = connection
-                connection.connect()
-                val response = connection.responseCode
-                if (response !in 200..299) throw java.io.IOException("HTTP $response")
-                connection.inputStream.use { input ->
-                    java.io.FileOutputStream(file).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (manualRecordingActive) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            if (count > 0) output.write(buffer, 0, count)
-                        }
-                        output.flush()
+                outputFile = if (isHls) {
+                    recordHlsStream(uri, folder)
+                } else {
+                    val extension = when {
+                        path.endsWith(".ts") -> ".ts"
+                        path.endsWith(".mp4") -> ".mp4"
+                        path.endsWith(".mkv") -> ".mkv"
+                        path.endsWith(".webm") -> ".webm"
+                        path.endsWith(".mov") -> ".mov"
+                        else -> ".bin"
                     }
+                    val file = java.io.File(folder, "Ultimate-Player-${System.currentTimeMillis()}$extension")
+                    val connection = openManualRecordingConnection(uri.toString())
+                    try {
+                        val response = connection.responseCode
+                        if (response !in 200..299) throw java.io.IOException("HTTP $response")
+                        connection.inputStream.use { input ->
+                            java.io.FileOutputStream(file).use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (manualRecordingActive) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    if (count > 0) output.write(buffer, 0, count)
+                                }
+                                        output.flush()
+                            }
+                        }
+                    } finally {
+                        connection.disconnect()
+                        manualRecordingConnection = null
+                    }
+                    file
                 }
                 runOnUiThread {
-                    if (file.exists() && file.length() > 0L) status.text = "Recording saved: ${file.name}"
-                    else status.text = "Recording stopped; no media data was received."
-                    Toast.makeText(this, if (file.length() > 0L) "रिकॉर्डिंग सेव हो गई।" else "रिकॉर्डिंग में डेटा नहीं मिला।", Toast.LENGTH_LONG).show()
+                    if (outputFile != null && outputFile!!.exists() && outputFile!!.length() > 0L) {
+                        status.text = "Recording saved: ${outputFile!!.name}"
+                        Toast.makeText(this, "रिकॉर्डिंग सेव हो गई।", Toast.LENGTH_LONG).show()
+                    } else {
+                        status.text = "Recording stopped; no media data was received."
+                        Toast.makeText(this, "रिकॉर्डिंग में डेटा नहीं मिला।", Toast.LENGTH_LONG).show()
+                    }
                 }
             } catch (error: Exception) {
                 if (manualRecordingActive) {
@@ -4028,18 +4049,146 @@ class MainActivity : AppCompatActivity() {
                     }
                 } else {
                     runOnUiThread {
-                        status.text = if (file.exists() && file.length() > 0L) "Recording saved: ${file.name}" else "Recording stopped."
-                        if (file.exists() && file.length() > 0L) Toast.makeText(this, "रिकॉर्डिंग सेव हो गई।", Toast.LENGTH_LONG).show()
+                        status.text = if (outputFile?.exists() == true && outputFile!!.length() > 0L) {
+                            "Recording saved: ${outputFile!!.name}"
+                        } else "Recording stopped."
                     }
                 }
             } finally {
                 manualRecordingActive = false
+                manualRecordingConnection?.disconnect()
                 manualRecordingConnection = null
-                connection?.disconnect()
                 runOnUiThread { refreshManualRecordingButtons() }
             }
         }, "ultimate-player-manual-recording").apply { isDaemon = true; start() }
         Toast.makeText(this, "रिकॉर्डिंग शुरू हो गई।", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openManualRecordingConnection(address: String): HttpURLConnection {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            currentPlaybackHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
+            requestMethod = "GET"
+        }
+        manualRecordingConnection = connection
+        connection.connect()
+        return connection
+    }
+
+    // Records an unencrypted HLS media playlist by saving its media segments in order.
+    // Muxed TS and fragmented-MP4 playlists retain the audio/video streams carried by each segment.
+    private fun recordHlsStream(masterUri: Uri, folder: java.io.File): java.io.File {
+        fun fetchPlaylist(address: String): String {
+            val connection = openManualRecordingConnection(address)
+            try {
+                val response = connection.responseCode
+                if (response !in 200..299) throw java.io.IOException("HLS playlist HTTP $response")
+                return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } finally {
+                connection.disconnect()
+                manualRecordingConnection = null
+            }
+        }
+        fun resolve(base: String, reference: String): String = URL(URL(base), reference.trim()).toString()
+
+        var playlistUrl = masterUri.toString()
+        var playlist = fetchPlaylist(playlistUrl)
+        if (!playlist.trimStart().startsWith("#EXTM3U")) throw java.io.IOException("यह मान्य HLS playlist नहीं है।")
+
+        // For a master playlist, select the highest-bandwidth variant advertised by it.
+        if (playlist.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
+            val lines = playlist.lines()
+            var bestBandwidth = -1L
+            var bestVariant: String? = null
+            for (index in lines.indices) {
+                val line = lines[index].trim()
+                if (line.startsWith("#EXT-X-STREAM-INF", true)) {
+                    val bandwidth = Regex("(?:AVERAGE-BANDWIDTH|BANDWIDTH)=(\\d+)", RegexOption.IGNORE_CASE)
+                        .find(line)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                    val variant = lines.drop(index + 1).firstOrNull { it.trim().isNotEmpty() && !it.trim().startsWith("#") }?.trim()
+                    if (variant != null && bandwidth >= bestBandwidth) {
+                        bestBandwidth = bandwidth
+                        bestVariant = variant
+                    }
+                }
+            }
+            if (bestVariant == null) throw java.io.IOException("HLS master playlist में playable variant नहीं मिला।")
+            playlistUrl = resolve(playlistUrl, bestVariant)
+            playlist = fetchPlaylist(playlistUrl)
+        }
+
+        val outputExtension = if (playlist.contains("#EXT-X-MAP", true)) ".mp4" else ".ts"
+        val file = java.io.File(folder, "Ultimate-Player-${System.currentTimeMillis()}$outputExtension")
+        val seenSegments = HashSet<String>()
+        var initSegmentSaved = false
+        var completedVod = false
+        var targetDurationMs = 6000L
+
+        while (manualRecordingActive && !completedVod) {
+            if (playlist.contains("#EXT-X-KEY", true)) {
+                val keyLines = playlist.lines().filter { it.trim().startsWith("#EXT-X-KEY", true) }
+                val encrypted = keyLines.any { line ->
+                    val method = Regex("METHOD=([^,]+)", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1)?.trim()?.trim('"')
+                    method != null && !method.equals("NONE", true)
+                }
+                if (encrypted) throw java.io.IOException("यह HLS playlist encrypted है; सुरक्षित रिकॉर्डिंग के लिए इसे रिकॉर्ड नहीं किया गया।")
+            }
+            targetDurationMs = Regex("#EXT-X-TARGETDURATION:(\\d+)", RegexOption.IGNORE_CASE)
+                .find(playlist)?.groupValues?.get(1)?.toLongOrNull()?.times(1000L) ?: targetDurationMs
+
+            val mapLine = playlist.lines().firstOrNull { it.trim().startsWith("#EXT-X-MAP", true) }
+            if (!initSegmentSaved && mapLine != null) {
+                val initUri = Regex("URI=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(mapLine)?.groupValues?.get(1)
+                    ?: throw java.io.IOException("HLS initialization segment URI नहीं मिला।")
+                val connection = openManualRecordingConnection(resolve(playlistUrl, initUri))
+                try {
+                    if (connection.responseCode !in 200..299) throw java.io.IOException("HLS init segment HTTP ${connection.responseCode}")
+                    connection.inputStream.use { input ->
+                        java.io.FileOutputStream(file, true).use { output -> input.copyTo(output) }
+                    }
+                } finally {
+                    connection.disconnect()
+                    manualRecordingConnection = null
+                }
+                initSegmentSaved = true
+            }
+
+            val segmentReferences = playlist.lines().map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("#") }
+            for (reference in segmentReferences) {
+                if (!manualRecordingActive) break
+                val segmentUrl = resolve(playlistUrl, reference)
+                if (!seenSegments.add(segmentUrl)) continue
+                val connection = openManualRecordingConnection(segmentUrl)
+                try {
+                    val response = connection.responseCode
+                    if (response !in 200..299) throw java.io.IOException("HLS segment HTTP $response")
+                    connection.inputStream.use { input ->
+                        java.io.FileOutputStream(file, true).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (manualRecordingActive) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                if (count > 0) output.write(buffer, 0, count)
+                            }
+                            output.flush()
+                        }
+                    }
+                } finally {
+                    connection.disconnect()
+                    manualRecordingConnection = null
+                }
+            }
+
+            completedVod = playlist.contains("#EXT-X-ENDLIST", true)
+            if (manualRecordingActive && !completedVod) {
+                Thread.sleep((targetDurationMs / 2L).coerceIn(1000L, 10000L))
+                playlist = fetchPlaylist(playlistUrl)
+            }
+        }
+        return file
     }
 
     private fun refreshManualRecordingButtons() {
