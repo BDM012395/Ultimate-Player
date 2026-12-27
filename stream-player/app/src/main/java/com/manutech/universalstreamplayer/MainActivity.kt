@@ -1353,7 +1353,8 @@ class MainActivity : AppCompatActivity() {
             val search = "$title $description $rawUrl".lowercase()
             val category = when {
                 listOf("cricket", "football", "soccer", "match", "sports", "ipl", "t20", "india vs", "sri lanka").any { search.contains(it) } -> "Live Sports"
-                listOf("movie", "film", "series", "episode", "trailer").any { search.contains(it) } -> "Videos"
+                listOf("series", "season", "episode").any { search.contains(it) } -> "Series"
+                listOf("movie", "film", "cinema", "trailer").any { search.contains(it) } -> "Movies"
                 else -> "IPTV"
             }
             return LinkPreview(title.take(120), description.take(400), image, category)
