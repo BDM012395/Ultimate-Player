@@ -43,7 +43,6 @@ class ExtensionsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scheduleExtensionAutoUpdates()
-        handleRepositoryDeepLink(intent?.data)
         window.statusBarColor = 0xFF101B2B.toInt()
         window.navigationBarColor = 0xFF101B2B.toInt()
 
@@ -88,6 +87,7 @@ class ExtensionsActivity : AppCompatActivity() {
             )
             saveRepositories()
         }
+        handleRepositoryDeepLink(intent?.data)
 
         setBusy("Loading installed providers…")
         worker.execute {
