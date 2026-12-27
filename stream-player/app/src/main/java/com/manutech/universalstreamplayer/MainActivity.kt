@@ -3781,6 +3781,7 @@ class MainActivity : AppCompatActivity() {
             pv.findViewById<ImageButton>(R.id.nova_download)?.setOnClickListener { downloadCurrentMedia() }
             pv.findViewById<ImageButton>(R.id.nova_record_start)?.setOnClickListener { startManualRecording() }
             pv.findViewById<ImageButton>(R.id.nova_record_stop)?.setOnClickListener { stopManualRecording() }
+            refreshManualRecordingButtons()
             val bottomPlayPause = pv.findViewById<ImageButton>(R.id.nova_bottom_play_pause)
             bottomPlayPause?.setOnClickListener { if (exo.isPlaying) exo.pause() else exo.play() }
             pv.findViewById<ImageButton>(R.id.nova_previous)?.setOnClickListener {
@@ -3954,6 +3955,7 @@ class MainActivity : AppCompatActivity() {
         val extension = if (path.endsWith(".ts")) ".ts" else ".recording"
         val file = java.io.File(folder, "Ultimate-Player-${System.currentTimeMillis()}$extension")
         manualRecordingActive = true
+        refreshManualRecordingButtons()
         status.text = "Recording started…"
         manualRecordingThread = Thread({
             var connection: HttpURLConnection? = null
@@ -3986,17 +3988,37 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, if (file.length() > 0L) "रिकॉर्डिंग सेव हो गई।" else "रिकॉर्डिंग में डेटा नहीं मिला।", Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
-                if (manualRecordingActive) runOnUiThread {
-                    status.text = "Recording failed: ${error.message.orEmpty()}"
-                    Toast.makeText(this, "रिकॉर्डिंग विफल: ${error.message.orEmpty()}", Toast.LENGTH_LONG).show()
+                if (manualRecordingActive) {
+                    runOnUiThread {
+                        status.text = "Recording failed: ${error.message.orEmpty()}"
+                        Toast.makeText(this, "रिकॉर्डिंग विफल: ${error.message.orEmpty()}", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    runOnUiThread {
+                        status.text = if (file.exists() && file.length() > 0L) "Recording saved: ${file.name}" else "Recording stopped."
+                        if (file.exists() && file.length() > 0L) Toast.makeText(this, "रिकॉर्डिंग सेव हो गई।", Toast.LENGTH_LONG).show()
+                    }
                 }
             } finally {
                 manualRecordingActive = false
                 manualRecordingConnection = null
                 connection?.disconnect()
+                runOnUiThread { refreshManualRecordingButtons() }
             }
         }, "ultimate-player-manual-recording").apply { isDaemon = true; start() }
         Toast.makeText(this, "रिकॉर्डिंग शुरू हो गई।", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun refreshManualRecordingButtons() {
+        if (!::pv.isInitialized) return
+        pv.findViewById<ImageButton>(R.id.nova_record_start)?.apply {
+            isEnabled = !manualRecordingActive
+            alpha = if (isEnabled) 1f else 0.42f
+        }
+        pv.findViewById<ImageButton>(R.id.nova_record_stop)?.apply {
+            isEnabled = manualRecordingActive
+            alpha = if (isEnabled) 1f else 0.42f
+        }
     }
 
     private fun stopManualRecording() {
@@ -4005,6 +4027,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         manualRecordingActive = false
+        refreshManualRecordingButtons()
         manualRecordingConnection?.disconnect()
         status.text = "Stopping recording…"
         Toast.makeText(this, "रिकॉर्डिंग बंद की जा रही है।", Toast.LENGTH_SHORT).show()
