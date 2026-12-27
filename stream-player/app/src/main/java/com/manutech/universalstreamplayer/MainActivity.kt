@@ -2333,7 +2333,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { closeIptvScreen() }
         })
         screen.addView(header)
-        screen.addView(playerContainer, LinearLayout.LayoutParams(-1, dp(280)))
+        screen.addView(playerContainer, LinearLayout.LayoutParams(-1, dp(230)))
         manualActionBar?.let { screen.addView(it, LinearLayout.LayoutParams(-1, dp(38))) }
 
         val categoryStrip = HorizontalScrollView(this).apply {
@@ -2835,7 +2835,7 @@ class MainActivity : AppCompatActivity() {
         if (originalParent != null) {
             (playerContainer.parent as? android.view.ViewGroup)?.removeView(playerContainer)
             originalParent.addView(rootScroll, android.view.ViewGroup.LayoutParams(-1, -1))
-            rootContent.addView(playerContainer, 1, LinearLayout.LayoutParams(-1, (280 * resources.displayMetrics.density).toInt()))
+            rootContent.addView(playerContainer, 1, LinearLayout.LayoutParams(-1, (230 * resources.displayMetrics.density).toInt()))
             manualActionBar?.let { bar -> (bar.parent as? android.view.ViewGroup)?.removeView(bar); rootContent.addView(bar, 2) }
             val playbackStillActive = currentPlaybackUri != null && player?.let {
                 it.mediaItemCount > 0 && it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED
@@ -5342,7 +5342,7 @@ class MainActivity : AppCompatActivity() {
         rootScroll.scrollTo(0, 0)
         rootScroll.visibility = View.GONE
         // Detach the video surface from the scrolling home page. This guarantees
-        // fullscreen uses the actual window bounds, not the 280dp home tile.
+        // fullscreen uses the actual window bounds, not the 230dp home tile.
         fullscreenOriginalParent = playerContainer.parent as? android.view.ViewGroup
         fullscreenOriginalIndex = fullscreenOriginalParent?.indexOfChild(playerContainer) ?: -1
         fullscreenOriginalLayoutParams = playerContainer.layoutParams
