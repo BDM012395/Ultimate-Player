@@ -17,6 +17,12 @@ import org.json.JSONObject
 import com.manutech.universalstreamplayer.extensions.ExtensionRepositoryClient
 import com.manutech.universalstreamplayer.extensions.ExtensionRuntime
 import java.util.concurrent.Executors
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
@@ -36,6 +42,8 @@ class ExtensionsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        scheduleExtensionAutoUpdates()
+        handleRepositoryDeepLink(intent?.data)
         window.statusBarColor = 0xFF101B2B.toInt()
         window.navigationBarColor = 0xFF101B2B.toInt()
 
@@ -91,6 +99,35 @@ class ExtensionsActivity : AppCompatActivity() {
         }
     }
 
+    private fun scheduleExtensionAutoUpdates() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.UNMETERED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<ExtensionAutoUpdateWorker>(12, TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            ExtensionAutoUpdateWorker.WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request
+        )
+    }
+
+    private fun handleRepositoryDeepLink(uri: android.net.Uri?) {
+        if (uri == null || !uri.scheme.equals("cloudstreamrepo", ignoreCase = true)) return
+        val host = uri.host.orEmpty()
+        val path = uri.encodedPath.orEmpty()
+        val httpsUrl = when {
+            host.startsWith("http", ignoreCase = true) -> host + path
+            host.isNotBlank() -> "https://$host$path"
+            else -> path.removePrefix("/")
+        }
+        if (httpsUrl.startsWith("https://", ignoreCase = true)) {
+            repositoryUrls.add(httpsUrl)
+            saveRepositories()
+            mainHandler.post { refreshRepositories() }
+        }
+    }
     private fun section(title: String): LinearLayout {
         val block = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
