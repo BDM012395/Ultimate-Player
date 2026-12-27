@@ -1,8 +1,8 @@
 <FrameLayout android:id="@+id/root_frame" xmlns:android="http://schemas.android.com/apk/res/android"
  xmlns:app="http://schemas.android.com/apk/res-auto"
  android:layout_width="match_parent" android:layout_height="match_parent"
- android:background="#101114">
- <ScrollView android:id="@+id/root_scroll" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true" android:background="#101114">
+ android:background="@drawable/radha_krishna_backdrop">
+ <ScrollView android:id="@+id/root_scroll" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true" android:background="@drawable/radha_krishna_backdrop">
  <LinearLayout android:id="@+id/root_content" android:layout_width="match_parent" android:layout_height="wrap_content"
   android:orientation="vertical" android:padding="16dp">
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -13,13 +13,13 @@
    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
     android:orientation="vertical" android:paddingStart="12dp">
     <TextView android:id="@+id/header_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
-     android:text="ULTIMATE PLAYER ADMIN" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="21sp" android:letterSpacing="0.04"/>
+     android:text="RADHA KRISHNA" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="21sp" android:letterSpacing="0.04"/>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-     android:text="PLAY ANYTHING. YOUR WAY." android:textColor="#9A9DA5" android:textSize="10sp" android:letterSpacing="0.10"/>
+     android:text="राधे राधे • श्याम मिलादे" android:textColor="#D9C6E8" android:textSize="10sp" android:letterSpacing="0.10"/>
    </LinearLayout>
    <ImageButton android:id="@+id/home_menu_button" android:layout_width="44dp" android:layout_height="44dp"
     android:contentDescription="Open app menu" android:src="@android:drawable/ic_menu_sort_by_size"
-    android:tint="#FFFFFF" android:backgroundTint="#292D33" android:padding="10dp"/>
+    android:tint="#FFFFFF" android:backgroundTint="#352044" android:padding="10dp"/>
   </LinearLayout>
 
   <FrameLayout android:id="@+id/player_container" android:layout_width="match_parent" android:layout_height="230dp"
@@ -31,7 +31,7 @@
   </FrameLayout>
 
   <TextView android:id="@+id/status_text" android:layout_width="match_parent" android:layout_height="wrap_content"
-   android:text="Ready to play" android:textColor="#AEB7C2" android:textSize="11sp"
+   android:text="Ready to play" android:textColor="#E3D3EF" android:textSize="11sp"
    android:paddingTop="8dp" android:paddingBottom="7dp"/>
   <!-- Raw URL entry is kept hidden; links are added through the title-based dialog. -->
   <EditText android:id="@+id/url_input" android:layout_width="1dp" android:layout_height="1dp"
@@ -46,8 +46,8 @@
 
   <Button android:id="@+id/add_link_button" android:layout_width="match_parent"
    android:layout_height="54dp" android:text="+  ADD STREAM LINK"
-   android:textAllCaps="false" android:textStyle="bold" android:textColor="#07150F"
-   android:backgroundTint="#21D18B"/>
+   android:textAllCaps="false" android:textStyle="bold" android:textColor="#24102F"
+   android:backgroundTint="#D6A84B"/>
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
    android:orientation="horizontal" android:layout_marginTop="8dp">
    <Button android:id="@+id/import_playlist_button" android:layout_width="0dp"
@@ -69,7 +69,7 @@
    <Button android:id="@+id/live_sports_button" android:layout_width="0dp"
     android:layout_height="66dp" android:layout_weight="1" android:text="LIVE TV &amp;\nSPORTS"
     android:textAllCaps="false" android:textSize="11sp" android:textColor="#FFFFFF"
-    android:backgroundTint="#214B3B"/>
+    android:backgroundTint="#5B2676"/>
    <Space android:layout_width="6dp" android:layout_height="1dp"/>
    <Button android:id="@+id/movies_button" android:layout_width="0dp"
     android:layout_height="66dp" android:layout_weight="1" android:text="MOVIES / VIDEOS /\nSERIES"
