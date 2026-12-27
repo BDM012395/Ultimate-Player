@@ -110,6 +110,14 @@ class ExtensionsActivity : Activity() {
             setOnClickListener { action() }
         }
 
+    private fun actionButton(value: String, detail: String?, action: () -> Unit) =
+        Button(this).apply {
+            text = if (detail.isNullOrBlank()) value else "$value\\n$detail"
+            isAllCaps = false
+            textSize = 13f
+            setOnClickListener { action() }
+        }
+
     private fun sectionButton(value: String, detail: String? = null, action: () -> Unit) {
         val button = Button(this).apply {
             text = if (detail.isNullOrBlank()) value else "$value\n$detail"
