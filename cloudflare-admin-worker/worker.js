@@ -104,8 +104,10 @@ function validateCatalog(input) {
   }
   for (const required of ALLOWED_CATEGORIES) if (!found.has(required)) throw new Error("Missing required category: " + required);
 }
-async function githubRequest(env, method, body) {
-  const url=`https://api.github.com/repos/${OWNER}/${REPO}/contents/${PATH}`;
+async function githubRequest(env, method, body, targetPath = PATH) {
+  const safePath = String(targetPath || "");
+  if (![PATH, "sports.json", "iptv.m3u", "extra-iptv.m3u"].includes(safePath)) throw new Error("Catalog path is not allowed.");
+  const url=`https://api.github.com/repos/${OWNER}/${REPO}/contents/${safePath}`;
   const headers={accept:"application/vnd.github+json",authorization:`Bearer ${env.GITHUB_TOKEN}`,"x-github-api-version":"2022-11-28","user-agent":"Universal-Player-Catalog-Admin"};
   const response=await fetch(url,{method,headers:{...headers,...(body?{"content-type":"application/json"}:{})},body:body?JSON.stringify(body):undefined});
   const payload=await response.json().catch(()=>({}));
@@ -161,6 +163,39 @@ export default {
         const record=await encryptPackage(env,incoming);
         await env.KV.put("playback:"+id,JSON.stringify(record),{metadata:{version:1}});
         return json({ok:true,id,encrypted:true});
+      } catch(error) { return json({error:String(error.message||error)},400); }
+    }
+    const sourceMatch=path.match(/^\\/v1\\/admin\\/source\\/(sports|iptv|extra-iptv)$/);
+    if(sourceMatch && ["GET","PUT"].includes(request.method)) {
+      if(!env.ADMIN_API_KEY || !env.GITHUB_TOKEN) return json({error:"Worker secrets are not configured."},503);
+      if(!authorized(request,env)) return json({error:"Unauthorized"},401);
+      const source=sourceMatch[1];
+      const sourcePath=source==="sports"?"sports.json":source==="iptv"?"iptv.m3u":"extra-iptv.m3u";
+      try {
+        if(request.method==="GET") {
+          const file=await githubRequest(env,"GET",null,sourcePath);
+          const content=decodeBase64Utf8(file.content.replace(/\\n/g,""));
+          return json({path:sourcePath,sha:file.sha,content});
+        }
+        const incoming=await request.json();
+        const content=String(incoming.content||"");
+        if(!content.trim()) throw new Error("Catalog content cannot be empty.");
+        if(source==="sports") {
+          const parsed=JSON.parse(content);
+          if(!parsed || !Array.isArray(parsed.items)) throw new Error("sports.json must contain items[].");
+          for(const item of parsed.items) {
+            if(!String(item.title||"").trim()) throw new Error("Every sports item needs a title.");
+            const parsedUrl=new URL(String(item.url||""));
+            if(!["http:","https:"].includes(parsedUrl.protocol)) throw new Error("Every sports item needs an HTTP(S) URL.");
+            item.category="Live Sports";
+          }
+          parsed.updatedAt=new Date().toISOString().slice(0,10);
+        } else if(!content.startsWith("#EXTM3U")) {
+          throw new Error("Playlist must start with #EXTM3U.");
+        }
+        const current=await githubRequest(env,"GET",null,sourcePath);
+        const saved=await githubRequest(env,"PUT",{message:"Admin: publish "+sourcePath,content:encodeBase64Utf8(content.endsWith("\\n")?content:content+"\\n"),sha:current.sha,branch:BRANCH},sourcePath);
+        return json({ok:true,path:sourcePath,commit:saved.commit?.sha||null});
       } catch(error) { return json({error:String(error.message||error)},400); }
     }
     if(path!=="/v1/admin/catalog") return json({error:"Not found"},404);
