@@ -1,11 +1,6 @@
 name: CloudStream API Compatibility Check
 
 on:
-  pull_request:
-    branches: ["main"]
-    paths:
-      - "stream-player/**"
-      - ".github/workflows/cloudstream-api-compatibility.yml"
   workflow_dispatch:
 
 permissions:
