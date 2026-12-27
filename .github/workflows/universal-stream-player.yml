@@ -110,6 +110,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$CODE" >> "$GITHUB_OUTPUT"
 
+      # Re-run release verification after correcting latest.json formatting.
       - name: Verify dedicated in-app update manifest
         env:
           VERSION: ${{ steps.app_version.outputs.version }}
