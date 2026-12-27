@@ -2227,7 +2227,7 @@ class MainActivity : AppCompatActivity() {
                                     results.visibility = View.GONE
                                     searchBox.clearFocus()
                                     try {
-                                        if (entry.category.startsWith("IPTV: ")) setPlayerOnlyVisible(true)
+                                        setPlayerOnlyVisible(true)
                                         play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
                                     } catch (e: Exception) {
                                         Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show()
@@ -3776,6 +3776,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun ensurePlayerAttachedToHome() {
+        if (rootScroll.parent == null) {
+            val scrollParent = rootFrame
+            (rootScroll.parent as? android.view.ViewGroup)?.removeView(rootScroll)
+            scrollParent.addView(rootScroll, android.view.ViewGroup.LayoutParams(-1, -1))
+        }
+        val currentParent = playerContainer.parent as? android.view.ViewGroup
+        if (currentParent !== rootContent) {
+            currentParent?.removeView(playerContainer)
+            val insertIndex = 1.coerceAtMost(rootContent.childCount)
+            rootContent.addView(
+                playerContainer,
+                insertIndex,
+                LinearLayout.LayoutParams(-1, (230 * resources.displayMetrics.density).toInt())
+            )
+        }
+        manualActionBar?.let { bar ->
+            val barParent = bar.parent as? android.view.ViewGroup
+            if (barParent !== rootContent) {
+                barParent?.removeView(bar)
+                rootContent.addView(bar, (2).coerceAtMost(rootContent.childCount))
+            }
+        }
+        rootFrame.visibility = View.VISIBLE
+        rootContent.visibility = View.VISIBLE
+        rootScroll.visibility = View.VISIBLE
+    }
+
     private fun play(
         uri: Uri,
         mimeOverride: String?,
@@ -3794,6 +3822,8 @@ class MainActivity : AppCompatActivity() {
         }
         currentPlaybackUri = uri
         currentPlaybackHeaders = requestHeaders.toMap()
+        ensurePlayerAttachedToHome()
+        setPlayerOnlyVisible(true)
         playerContainer.visibility = View.VISIBLE
         manualActionBar?.visibility = View.VISIBLE
         findViewById<View?>(R.id.player_empty_state)?.visibility = View.GONE
@@ -3973,6 +4003,10 @@ class MainActivity : AppCompatActivity() {
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitleLanguage == "off")
                 .build()
             pv.player = exo
+            pv.findViewById<ImageButton>(R.id.nova_download)?.setOnClickListener { downloadCurrentMedia() }
+            pv.findViewById<ImageButton>(R.id.nova_record_start)?.setOnClickListener { startManualRecording() }
+            pv.findViewById<ImageButton>(R.id.nova_record_stop)?.setOnClickListener { stopManualRecording() }
+            refreshManualRecordingButtons()
             pv.findViewById<ImageButton>(R.id.nova_quick_settings)?.setOnClickListener { showExtraPlayerTools() }
             
             pv.findViewById<ImageButton>(R.id.nova_subtitles)?.setOnClickListener { showTrackOptions(C.TRACK_TYPE_TEXT) }
@@ -4098,37 +4132,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun installManualActionBar() {
-        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER
-            setPadding(dp(4), dp(2), dp(4), dp(2))
-            contentDescription = "Download and recording controls"
-        }
-        fun addIcon(id: Int, drawable: Int, description: String, tint: Int, click: () -> Unit) {
-            val button = ImageButton(this).apply {
-                this.id = id
-                layoutParams = LinearLayout.LayoutParams(dp(38), dp(34)).apply {
-                    setMargins(dp(7), 0, dp(7), 0)
-                }
-                setImageResource(drawable)
-                imageTintList = android.content.res.ColorStateList.valueOf(tint)
-                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-                setPadding(dp(8), dp(7), dp(8), dp(7))
-                background = androidx.core.content.ContextCompat.getDrawable(this@MainActivity, R.drawable.nova_icon_button)
-                contentDescription = description
-                setOnClickListener { click() }
-            }
-            bar.addView(button)
-        }
-        addIcon(R.id.nova_download, android.R.drawable.stat_sys_download, "Download video", 0xFFFFFFFF.toInt()) { downloadCurrentMedia() }
-        addIcon(R.id.nova_record_start, android.R.drawable.presence_video_online, "Start recording", 0xFFFF5252.toInt()) { startManualRecording() }
-        addIcon(R.id.nova_record_stop, android.R.drawable.ic_media_pause, "Stop recording", 0xFFFFFFFF.toInt()) { stopManualRecording() }
-        manualActionBar = bar
-        rootContent.addView(bar, 2, LinearLayout.LayoutParams(-1, dp(38)))
-        refreshManualRecordingButtons()
+        // Download and recording actions are embedded in the PlayerView overlay.
+        manualActionBar = null
     }
-
     private fun downloadCurrentMedia() {
         val uri = currentPlaybackUri
         if (uri == null || uri.scheme !in listOf("http", "https")) {
@@ -4544,11 +4550,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshManualRecordingButtons() {
         if (!::pv.isInitialized) return
-        manualActionBar?.findViewById<ImageButton>(R.id.nova_record_start)?.apply {
+        pv.findViewById<ImageButton>(R.id.nova_record_start)?.apply {
             isEnabled = !manualRecordingActive
             alpha = if (isEnabled) 1f else 0.42f
         }
-        manualActionBar?.findViewById<ImageButton>(R.id.nova_record_stop)?.apply {
+        pv.findViewById<ImageButton>(R.id.nova_record_stop)?.apply {
             isEnabled = manualRecordingActive
             alpha = if (isEnabled) 1f else 0.42f
         }

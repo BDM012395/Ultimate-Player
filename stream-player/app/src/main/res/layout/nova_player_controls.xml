@@ -193,5 +193,44 @@
                 android:background="@drawable/nova_icon_button" />
         </LinearLayout>
 
+        <LinearLayout
+            android:id="@+id/nova_extra_actions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:paddingTop="4dp">
+
+            <ImageButton
+                android:id="@+id/nova_download"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:contentDescription="Download video"
+                android:src="@android:drawable/stat_sys_download"
+                android:padding="9dp"
+                android:tint="#FFFFFF"
+                android:background="@drawable/nova_icon_button" />
+
+            <ImageButton
+                android:id="@+id/nova_record_start"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:contentDescription="Start recording"
+                android:src="@android:drawable/presence_video_online"
+                android:padding="9dp"
+                android:tint="#FFFF5252"
+                android:background="@drawable/nova_icon_button" />
+
+            <ImageButton
+                android:id="@+id/nova_record_stop"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:contentDescription="Stop recording"
+                android:src="@android:drawable/ic_media_pause"
+                android:padding="9dp"
+                android:tint="#FFFFFF"
+                android:background="@drawable/nova_icon_button" />
+        </LinearLayout>
+
     </LinearLayout>
 </FrameLayout>
