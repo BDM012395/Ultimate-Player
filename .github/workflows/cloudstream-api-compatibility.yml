@@ -16,15 +16,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Checkout Ultimate Player
-        uses: actions/checkout@v4
-
-      - name: Checkout pinned CloudStream source
+      - name: Checkout Ultimate Player and pinned CloudStream source
         uses: actions/checkout@v4
         with:
-          repository: recloudstream/cloudstream
-          ref: v4.9.1
-          path: cloudstream-upstream
+          submodules: recursive
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
