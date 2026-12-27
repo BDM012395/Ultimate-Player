@@ -1,7 +1,7 @@
 {
-  "version": "0.8.1",
-  "versionCode": 13,
+  "version": "0.8.2",
+  "versionCode": 14,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.1/Ultimate-Player.apk",
-  "releaseNotes": "Ultimate Player v0.8.1: corrected app identity and removed all admin interface and admin credentials from the public player app."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.2/Ultimate-Player.apk",
+  "releaseNotes": "Ultimate Player v0.8.2: restored the owner-only Admin Catalog interface and retained the Ultimate Player app identity."
 }
