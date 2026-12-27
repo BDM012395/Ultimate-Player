@@ -450,7 +450,7 @@ class MainActivity : AppCompatActivity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((22 * resources.displayMetrics.density).toInt(), (28 * resources.displayMetrics.density).toInt(), (16 * resources.displayMetrics.density).toInt(), 16)
-            setBackgroundColor(0xFF101B2B.toInt())
+            setBackgroundColor(0xFF2B1045.toInt())
         }
         fun item(label: String, detail: String? = null, action: () -> Unit) {
             val block = LinearLayout(this).apply {
@@ -462,13 +462,13 @@ class MainActivity : AppCompatActivity() {
             }
             block.addView(TextView(this).apply { text = label; textSize = 17f; setTextColor(0xFFFFFFFF.toInt()) })
             if (detail != null) block.addView(TextView(this).apply {
-                text = detail; textSize = 12f; setTextColor(0xFF9EADBF.toInt()); setPadding(0, 4, 0, 0)
+                text = detail; textSize = 12f; setTextColor(0xFFEBDCF4.toInt()); setPadding(0, 4, 0, 0)
             })
             panel.addView(block)
-            panel.addView(View(this).apply { setBackgroundColor(0xFF26364A.toInt()) }, LinearLayout.LayoutParams(-1, 1))
+            panel.addView(View(this).apply { setBackgroundColor(0x66E6BD62.toInt()) }, LinearLayout.LayoutParams(-1, 1))
         }
         panel.addView(TextView(this).apply {
-            text = "ULTIMATE PLAYER ADMIN"; textSize = 19f; setTextColor(0xFF21D18B.toInt()); setPadding(12, 0, 0, 20)
+            text = "राधे राधे • श्याम मिलादे"; textSize = 19f; setTextColor(0xFFFFD875.toInt()); setPadding(12, 0, 0, 20)
         })
         item("Home", "Back to the main screen") { rootScroll.smoothScrollTo(0, 0) }
         item("Settings", "App language, audio, subtitles, downloads, storage and more") {
