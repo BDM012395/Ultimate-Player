@@ -219,8 +219,20 @@ class ExtensionsActivity : AppCompatActivity() {
         repositorySection.removeViews(1, (repositorySection.childCount - 1).coerceAtLeast(0))
         extensionSection.removeViews(1, (extensionSection.childCount - 1).coerceAtLeast(0))
         extensions.clear()
-        repositoryUrls.forEach { url ->
+        repositoryUrls.toList().forEach { url ->
             repositorySection.addView(label(url, 11, 0xFF9EADBF.toInt()))
+            repositorySection.addView(actionButton("Remove repository") {
+                AlertDialog.Builder(this)
+                    .setTitle("Remove repository?")
+                    .setMessage("This removes $url from the repository list. Already installed providers are kept.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove") { _, _ ->
+                        repositoryUrls.remove(url)
+                        saveRepositories()
+                        refreshRepositories()
+                    }
+                    .show()
+            })
         }
         repositorySection.addView(actionButton("＋  Add another repository") { showAddRepositoryDialog() })
         extensionSection.addView(label("Fetching extension lists…", 13, 0xFFB8C0CC.toInt()))
