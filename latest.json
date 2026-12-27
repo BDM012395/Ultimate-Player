@@ -1,7 +1,7 @@
 {
-  "version": "0.7.22",
-  "versionCode": 29,
+  "version": "0.7.23",
+  "versionCode": 30,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.22/Universal-Player.apk",
-  "releaseNotes": "Refresh Radha-Krishna visual identity with crisp vector artwork across home, splash and player branding."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.23/Universal-Player.apk",
+  "releaseNotes": "Restore the original Radha-Krishna devotional artwork and Radhe Radhe launch branding; remove cartoon-style vector artwork."
 }
