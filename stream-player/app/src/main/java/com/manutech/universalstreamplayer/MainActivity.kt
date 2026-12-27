@@ -488,6 +488,7 @@ class MainActivity : AppCompatActivity() {
             uri,
             incoming.getStringExtra("media_mime")?.takeIf { it.isNotBlank() },
             headers,
+            displayTitle = incoming.getStringExtra("media_title")?.takeIf { it.isNotBlank() },
             incomingDrmInfo = incomingDrmInfo,
             externalSubtitles = incomingSubtitles
         )
