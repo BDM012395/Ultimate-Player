@@ -2,6 +2,12 @@ name: Ultimate Player Runtime Validation (No Release)
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - "main"
+    paths:
+      - "stream-player/**"
+      - ".github/workflows/cloudstream-runtime-validation.yml"
   push:
     branches:
       - "feature/cloudstream-runtime-foundation"
