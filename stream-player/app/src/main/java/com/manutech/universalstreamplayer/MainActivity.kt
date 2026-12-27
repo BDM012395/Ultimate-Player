@@ -2376,40 +2376,37 @@ class MainActivity : AppCompatActivity() {
                         setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(8), dp(14), dp(8))
                     })
                     homeSearchExecutor.execute {
-                        val providerResults = mutableListOf<ExtensionRuntime.ProviderSearchResult>()
-                        val failures = mutableListOf<String>()
-                        providers.forEach { provider ->
-                            try {
-                                val taskResult = ExtensionRuntime.search(provider, query)
-                                // search() is suspend; it is resumed through the continuation below.
-                                providerResults.addAll(taskResult)
-                            } catch (error: Throwable) {
-                                failures.add(provider)
-                                android.util.Log.w("UltimateHomeSearch", "Search failed for $provider", error)
-                            }
-                        }
-                        runOnUiThread {
-                            if (generation != homeSearchGeneration || isFinishing || isDestroyed) return@runOnUiThread
-                            val loading = (0 until results.childCount).map { results.getChildAt(it) }
-                                .firstOrNull { (it as? TextView)?.text?.toString()?.contains("खोजे जा रहे हैं") == true }
-                            loading?.let { results.removeView(it) }
-                            providerResults.distinctBy { it.providerName + "|" + it.url }.take(30).forEach { item ->
-                                addResult(item.title, "${item.providerName} · ${item.mediaType ?: "Media"}") {
-                                    results.visibility = View.GONE
-                                    searchBox.clearFocus()
-                                    resolveHomeProviderResult(item)
+                        runHomeSuspend({ searchHomeProviders(providers, query) }) { searchResult ->
+                            runOnUiThread {
+                                if (generation != homeSearchGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                                val loading = (0 until results.childCount).map { results.getChildAt(it) }
+                                    .firstOrNull { (it as? TextView)?.text?.toString()?.contains("खोजे जा रहे हैं") == true }
+                                loading?.let { results.removeView(it) }
+                                searchResult.onSuccess { (providerResults, failures) ->
+                                    providerResults.distinctBy { it.providerName + "|" + it.url }.take(30).forEach { item ->
+                                        addResult(item.title, "${item.providerName} · ${item.mediaType ?: "Media"}") {
+                                            results.visibility = View.GONE
+                                            searchBox.clearFocus()
+                                            resolveHomeProviderResult(item)
+                                        }
+                                    }
+                                    if (providerResults.isEmpty() && localMatches.isEmpty()) {
+                                        results.addView(TextView(this@MainActivity).apply {
+                                            text = if (failures.isNotEmpty()) "Provider खोज पूरी नहीं हो सकी। Extensions & Providers में provider status जाँचें।" else "कोई संबंधित चैनल या वीडियो नहीं मिला।"
+                                            setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                                        })
+                                    } else if (failures.isNotEmpty()) {
+                                        results.addView(TextView(this@MainActivity).apply {
+                                            text = "${failures.size} provider(s) से परिणाम नहीं मिले।"
+                                            setTextColor(0xFFB8C0CC.toInt()); setPadding(dp(14), dp(8), dp(14), dp(8))
+                                        })
+                                    }
+                                }.onFailure { error ->
+                                    if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                                        text = "Provider search error: ${error.message ?: error.javaClass.simpleName}"
+                                        setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                                    })
                                 }
-                            }
-                            if (providerResults.isEmpty() && localMatches.isEmpty()) {
-                                results.addView(TextView(this@MainActivity).apply {
-                                    text = if (failures.isNotEmpty()) "Provider खोज पूरी नहीं हो सकी। Extensions & Providers में provider status जाँचें।" else "कोई संबंधित चैनल या वीडियो नहीं मिला।"
-                                    setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
-                                })
-                            } else if (failures.isNotEmpty()) {
-                                results.addView(TextView(this@MainActivity).apply {
-                                    text = "${failures.size} provider(s) से परिणाम नहीं मिले।"
-                                    setTextColor(0xFFB8C0CC.toInt()); setPadding(dp(14), dp(8), dp(14), dp(8))
-                                })
                             }
                         }
                     }
@@ -2419,6 +2416,23 @@ class MainActivity : AppCompatActivity() {
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
+    }
+
+    private suspend fun searchHomeProviders(
+        providers: List<String>,
+        query: String
+    ): Pair<List<ExtensionRuntime.ProviderSearchResult>, List<String>> {
+        val results = mutableListOf<ExtensionRuntime.ProviderSearchResult>()
+        val failures = mutableListOf<String>()
+        providers.forEach { provider ->
+            try {
+                results.addAll(ExtensionRuntime.search(provider, query))
+            } catch (error: Throwable) {
+                failures.add(provider)
+                android.util.Log.w("UltimateHomeSearch", "Search failed for $provider", error)
+            }
+        }
+        return results to failures
     }
 
     private fun <T> runHomeSuspend(block: suspend () -> T, callback: (Result<T>) -> Unit) {
