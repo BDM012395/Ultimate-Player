@@ -46,16 +46,9 @@ jobs:
         working-directory: cloudstream-upstream
         run: |
           set -euo pipefail
-          # CI SDK image currently provides API 36; the upstream library
-          # source does not require API-37-only symbols for this build.
           sed -i 's/compileSdk = "37"/compileSdk = "36"/' gradle/libs.versions.toml
           ./gradlew --no-daemon :library:assemble :library:publishToMavenLocal
           test -s "$HOME/.m2/repository/com/lagradost/api/library-jvm/1.0.1/library-jvm-1.0.1.pom"
-
-      - name: Set up Gradle 8.9 for Ultimate Player
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
 
       - name: Configure NOVA signing
         env:
