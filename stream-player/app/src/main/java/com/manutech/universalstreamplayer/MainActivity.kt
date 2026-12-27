@@ -162,6 +162,7 @@ class MainActivity : AppCompatActivity() {
         playerContainer = findViewById(R.id.player_container)
         pv = findViewById(R.id.player_view)
         installManualActionBar()
+        manualActionBar?.visibility = View.GONE
         applySavedPlayerLanguageDefaults()
         pv.controllerShowTimeoutMs = 2500
         pv.setControllerHideOnTouch(true)
@@ -3717,6 +3718,8 @@ class MainActivity : AppCompatActivity() {
         }
         currentPlaybackUri = uri
         currentPlaybackHeaders = requestHeaders.toMap()
+        playerContainer.visibility = View.VISIBLE
+        manualActionBar?.visibility = View.VISIBLE
         findViewById<View?>(R.id.player_empty_state)?.visibility = View.GONE
         if (uri.scheme !in listOf("http","https","content","file")) { status.text = "Unsupported URL."; return }
         val path = uri.path.orEmpty().lowercase()
@@ -4716,35 +4719,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isMediaPlaybackActive(): Boolean {
+        val exo = player ?: return false
+        return currentPlaybackUri != null && exo.mediaItemCount > 0 &&
+            exo.playbackState != Player.STATE_IDLE && exo.playbackState != Player.STATE_ENDED
+    }
+
+    private fun stopPlaybackAndReturnHome() {
+        playbackRequestGeneration++
+        player?.let { exo ->
+            exo.playWhenReady = false
+            exo.stop()
+            exo.clearMediaItems()
+        }
+        currentPlaybackUri = null
+        currentPlaybackHeaders = emptyMap()
+        if (isFullscreen) exitFullscreen()
+        if (isIptvScreen) closeIptvScreen()
+        if (isExternalPlayerOnly) {
+            setPlayerOnlyVisible(false)
+            isExternalPlayerOnly = false
+        }
+        playerContainer.visibility = View.GONE
+        manualActionBar?.visibility = View.GONE
+        findViewById<View?>(R.id.player_empty_state)?.visibility = View.GONE
+        status.text = "Ready to play"
+        setIntent(android.content.Intent(this, MainActivity::class.java).apply {
+            action = android.content.Intent.ACTION_MAIN
+        })
+    }
+
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         when {
+            isMediaPlaybackActive() -> stopPlaybackAndReturnHome()
             isFullscreen -> exitFullscreen()
-            // Handle the external link before the IPTV screen. When an external
-            // stream is opened over IPTV, the IPTV screen is still attached;
-            // closing it here used to discard the user's channel list view.
-            isExternalPlayerOnly -> {
-                player?.let { exo ->
-                    exo.playWhenReady = false
-                    exo.stop()
-                    exo.clearMediaItems()
-                }
-                // Always rebuild the saved IPTV screen after returning from a shared link.
-                closeIptvScreen()
-                isExternalPlayerOnly = false
-                loadLocalLibrary()
-                showIptvCategories()
-                val hasOwnOnlinePlaylist = libraryEntries.any {
-                    it.category.startsWith("IPTV: ") && it.source in setOf("remote_base", "india_base", "user")
-                }
-                if (!hasOwnOnlinePlaylist) refreshOnlineIptvPlaylist(force = true)
-                // Clear VIEW/SEND data so the previous external stream cannot relaunch.
-                setIntent(android.content.Intent(this, MainActivity::class.java).apply {
-                    action = android.content.Intent.ACTION_MAIN
-                })
-                status.text = "Ready"
-            }
             isIptvScreen -> closeIptvScreen()
+            isExternalPlayerOnly -> stopPlaybackAndReturnHome()
             else -> super.onBackPressed()
         }
     }
