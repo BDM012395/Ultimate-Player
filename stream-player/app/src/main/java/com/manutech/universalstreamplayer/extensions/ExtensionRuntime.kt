@@ -115,6 +115,18 @@ object ExtensionRuntime {
         return loadedExtension
     }
 
+    fun loadInstalled(context: Context): List<LoadedExtension> {
+        val directory = File(context.filesDir, "extensions")
+        if (!directory.isDirectory) return emptyList()
+        return directory.listFiles { file ->
+            file.isFile && file.extension.equals("cs3", ignoreCase = true)
+        }?.sortedBy { it.name }?.mapNotNull { packageFile ->
+            val hashFile = File(directory, packageFile.name + ".sha256")
+            if (!hashFile.isFile) return@mapNotNull null
+            runCatching { load(context, packageFile, hashFile.readText().trim()) }.getOrNull()
+        } ?: emptyList()
+    }
+
     fun loadedExtensions(): List<LoadedExtension> = loaded.values.sortedBy { it.displayName }
 
     fun providerNames(): List<String> {
