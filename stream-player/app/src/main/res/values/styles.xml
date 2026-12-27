@@ -1,9 +1,9 @@
 <resources>
     <style name="Theme.UniversalStreamPlayer" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">#20C77A</item>
-        <item name="colorPrimaryVariant">#15985B</item>
-        <item name="colorOnPrimary">#062315</item>
-        <item name="android:statusBarColor">#0B1423</item>
+        <item name="colorPrimary">#D6A84B</item>
+        <item name="colorPrimaryVariant">#6B2A83</item>
+        <item name="colorOnPrimary">#1A0B2B</item>
+        <item name="android:statusBarColor">#170B2D</item>
         <item name="android:navigationBarColor">#0B1423</item>
     </style>
 </resources>
