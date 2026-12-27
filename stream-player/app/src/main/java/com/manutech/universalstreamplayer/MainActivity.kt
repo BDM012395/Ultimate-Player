@@ -2953,9 +2953,12 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
         } else emptyList()
+        val hiddenPrefs = getSharedPreferences("catalog_hidden_entries", MODE_PRIVATE)
+        val hiddenIds = hiddenPrefs.getStringSet("remote_ids", emptySet()).orEmpty()
+        val hiddenUris = hiddenPrefs.getStringSet("hidden_uris", emptySet()).orEmpty()
         val entries = (catalogEntries + legacySportsEntries).distinctBy {
             (it.title.trim().lowercase() + "|" + it.playbackValue.trim())
-        }
+        }.filterNot { it.id in hiddenIds || it.playbackValue in hiddenUris }
         val dialog = Dialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3061,6 +3064,26 @@ class MainActivity : AppCompatActivity() {
                     text = details; textSize = 10f; setTextColor(0xFF9EADBF.toInt())
                     setPadding(dp(3), dp(3), dp(3), 0)
                 })
+                val manage = Button(this).apply {
+                    text = "MANAGE  ·  DELETE"
+                    isAllCaps = false
+                    textSize = 11f
+                    setOnClickListener {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Manage link")
+                            .setMessage(entry.title + "\\n\\nयह लिंक इस डिवाइस की Home सूची से हटेगा। GitHub/online source में मूल entry नहीं बदलेगी।")
+                            .setNegativeButton("CANCEL", null)
+                            .setPositiveButton("DELETE") { _, _ ->
+                                hiddenPrefs.edit().putStringSet("remote_ids", HashSet(hiddenIds + entry.id))
+                                    .putStringSet("hidden_uris", HashSet(hiddenUris + entry.playbackValue)).apply()
+                                libraryEntries.removeAll { it.uri == entry.playbackValue }
+                                saveLocalLibrary()
+                                dialog.dismiss()
+                                showRemoteMediaGrid(category)
+                            }.show()
+                    }
+                }
+                card.addView(manage, LinearLayout.LayoutParams(-1, dp(38)))
                 val params = android.widget.GridLayout.LayoutParams().apply {
                     width = cardWidth; height = -2
                     setMargins(dp(3), dp(3), dp(3), dp(8))
