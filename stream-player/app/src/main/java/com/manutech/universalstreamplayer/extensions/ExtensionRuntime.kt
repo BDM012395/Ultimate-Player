@@ -97,7 +97,17 @@ object ExtensionRuntime {
         }
 
         try {
-            pluginClass.getMethod("load", Context::class.java).invoke(plugin, context)
+            // CloudStream v4.9.1 supports both Android Plugin.load(Context) and
+            // cross-platform BasePlugin.load(). Prefer the Android lifecycle when present.
+            val androidLoad = pluginClass.methods.firstOrNull { method ->
+                method.name == "load" &&
+                    method.parameterTypes.contentEquals(arrayOf(Context::class.java))
+            }
+            if (androidLoad != null) {
+                androidLoad.invoke(plugin, context)
+            } else {
+                basePluginClass.getMethod("load").invoke(plugin)
+            }
         } catch (error: InvocationTargetException) {
             throw error.targetException
         }
