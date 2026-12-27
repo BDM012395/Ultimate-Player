@@ -705,18 +705,19 @@ class MainActivity : AppCompatActivity() {
         endpoint: String, key: String, catalog: JSONObject, categories: JSONArray,
         editing: Pair<String, JSONObject>?, refresh: () -> Unit, prefill: JSONObject? = null
     ) {
-        val title = EditText(this).apply { hint = "Title"; setText(editing?.second?.optString("title") ?: "") }
+        val title = EditText(this).apply { hint = "Title"; setText(prefill?.optString("title")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("title").orEmpty()) }
         val fullPackage = EditText(this).apply {
             hint = "Paste complete NOVA_PLAYBACK_V1 package here (optional)"
             minLines = 3
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setText(prefill?.optString("package").orEmpty())
         }
         val stream = EditText(this).apply {
             hint = "Stream URL (https://...)"
-            setText(editing?.second?.let { it.optString("streamUrl").ifBlank { it.optString("url") } } ?: "")
+            setText(prefill?.optString("streamUrl")?.takeIf { it.isNotBlank() } ?: editing?.second?.let { it.optString("streamUrl").ifBlank { it.optString("url") } }.orEmpty())
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
-        val poster = EditText(this).apply { hint = "Poster image URL (optional — paste manually if link has no image)"; setText(editing?.second?.optString("posterUrl") ?: "") }
+        val poster = EditText(this).apply { hint = "Poster image URL (optional — paste manually if link has no image)"; setText(prefill?.optString("posterUrl")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("posterUrl").orEmpty()) }
         val metadataStatus = TextView(this).apply {
             text = "Stream/page link से उपलब्ध title, poster और description अपने-आप लाने की कोशिश करें। बाकी जानकारी manually भर सकते हैं।"
             setTextColor(0xFFB8C0CC.toInt())
@@ -725,10 +726,10 @@ class MainActivity : AppCompatActivity() {
         val category = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
         }
-        category.setSelection(when (editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 })
+        category.setSelection(when (prefill?.optString("category") ?: editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 })
         val description = EditText(this).apply {
             hint = "Description / synopsis (optional)"
-            setText(editing?.second?.optString("description") ?: "")
+            setText(prefill?.optString("description")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("description").orEmpty())
             minLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
@@ -804,17 +805,17 @@ class MainActivity : AppCompatActivity() {
         }
         val mimeType = EditText(this).apply {
             hint = "MIME type (optional, e.g. application/dash+xml)"
-            setText(editing?.second?.optString("mimeType") ?: "")
+            setText(prefill?.optString("mimeType")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("mimeType").orEmpty())
         }
         val headersJson = EditText(this).apply {
             hint = "Request headers JSON (optional)"
-            setText(editing?.second?.optJSONObject("headers")?.toString() ?: "")
+            setText(prefill?.optJSONObject("headers")?.toString(2) ?: editing?.second?.optJSONObject("headers")?.toString().orEmpty())
             minLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
         val drmJson = EditText(this).apply {
             hint = "DRM config JSON (license-server settings only; no keys)"
-            setText(editing?.second?.optJSONObject("drm")?.toString() ?: "")
+            setText(prefill?.optJSONObject("drm")?.toString(2) ?: editing?.second?.optJSONObject("drm")?.toString().orEmpty())
             minLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
