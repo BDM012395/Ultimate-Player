@@ -164,6 +164,10 @@ class MainActivity : AppCompatActivity() {
         installManualActionBar()
         manualActionBar?.visibility = View.GONE
         applySavedPlayerLanguageDefaults()
+        Thread {
+            runCatching { com.manutech.universalstreamplayer.extensions.ExtensionRuntime.loadInstalled(applicationContext) }
+                .onFailure { android.util.Log.e("UltimateExtensions", "Installed provider loading failed", it) }
+        }.start()
         pv.controllerShowTimeoutMs = 2500
         pv.setControllerHideOnTouch(true)
         pv.setControllerAutoShow(false)
@@ -473,6 +477,9 @@ class MainActivity : AppCompatActivity() {
         item("Home", "Back to the main screen") { rootScroll.smoothScrollTo(0, 0) }
         item("Settings", "App language, audio, subtitles, downloads, storage and more") {
             startActivity(android.content.Intent(this, PlayerSettingsActivity::class.java))
+        }
+        item("Extensions & Providers", "Manage repositories, install providers and search sources") {
+            startActivity(android.content.Intent(this, ExtensionsActivity::class.java))
         }
         item("ADMIN CATALOG", "Owner-only online media catalog manager") { showCatalogAdmin() }
         if (getSharedPreferences("catalog_admin_settings", MODE_PRIVATE).contains("encrypted_admin_key")) item("ADMIN LOGOUT", "Remove saved admin access") { confirmAdminLogout() }
