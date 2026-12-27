@@ -79,7 +79,8 @@ jobs:
           # Separate menu artwork sized for the navigation drawer.
           convert "$RUNNER_TEMP/radha-krishna-original.jpg" -auto-orient -resize "900x1600^" -gravity center -extent 900x1600 -strip -quality 92 "$RES/drawable-nodpi/rk_menu_hd.jpg"
           identify "$RES/drawable-nodpi/rk_background_hd.jpg" "$RES/drawable-nodpi/rk_icon_hd.jpg" "$RES/drawable-nodpi/rk_menu_hd.jpg"
-          cat > "$RES/drawable-nodpi/RADHA_KRISHNA_ARTWORK_LICENSE.txt" <<'EOF'
+          mkdir -p "$APP/src/main/assets"
+          cat > "$APP/src/main/assets/RADHA_KRISHNA_ARTWORK_LICENSE.txt" <<'EOF'
           Radha-Krishna Kalighat Painting
           Author: Rajan Guptta
           Source: https://commons.wikimedia.org/wiki/File:Radha-_Krishna,_Kalighat_Painting.jpg
