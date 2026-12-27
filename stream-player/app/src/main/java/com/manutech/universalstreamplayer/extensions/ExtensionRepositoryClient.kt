@@ -148,6 +148,14 @@ object ExtensionRepositoryClient {
                 throw IllegalStateException("Cannot finalize the verified extension package.")
             }
             backup.delete()
+            val hashFile = File(pluginDirectory, destination.name + ".sha256")
+            val hashTemp = File(pluginDirectory, hashFile.name + ".tmp")
+            hashTemp.writeText(expectedHash)
+            if (hashFile.exists()) hashFile.delete()
+            if (!hashTemp.renameTo(hashFile)) {
+                destination.delete()
+                throw IllegalStateException("Cannot save the verified extension hash.")
+            }
             return destination
         } catch (error: Throwable) {
             temporary.delete()
