@@ -13,15 +13,16 @@ No CloudStream application UI, launcher, application identity, updater, or separ
 - Exact pinned commit: `c92e0cf02eda0429fbb4b2fcea4b528cb65aa9fb`
 - Source is included as the `cloudstream-upstream/` Git submodule.
 - License: GNU General Public License v3.0; complete license text is in `licenses/CLOUDSTREAM-GPL-3.0.txt`.
-- Runtime API module: `library`, published by its upstream build as `com.lagradost.api:library-jvm:1.0.1`.
+- Runtime API module: `library`, published by its upstream build as `com.lagradost.api:library-android:1.0.1`.
+- The Android target is required: it provides CloudStream's real Android `Context` bridge; the plain JVM target intentionally has a no-op context bridge.
 - Android extension base: the corresponding `Plugin` base-class contract is supplied in Ultimate Player under `com.lagradost.cloudstream3.plugins.Plugin`; it extends the pinned upstream `BasePlugin`.
 
 ## Runtime implementation on this branch
 
 - `ExtensionRepositoryClient.kt`: HTTPS-only repository and plugin-list retrieval, bounded response sizes, SHA-256-required package downloads, safe internal names, temporary staging, and verified installation with persisted hash sidecars.
 - `ExtensionRuntime.kt`: re-verifies package hashes before loading, reads the extension manifest, uses Android `PathClassLoader`, checks the plugin base type, runs plugin lifecycle loading, exposes provider search, and collects extractor stream callbacks.
-- `ExtensionsActivity.kt`: Ultimate Player-native repository management, extension installation, provider selection/search, stream selection, and handoff to the existing Media3 player.
-- `MainActivity.kt`: includes the Extensions & Providers drawer entry, loads installed extensions at startup, and accepts the resolved stream URL and headers through its existing incoming-media path.
+- `ExtensionsActivity.kt`: Ultimate Player-native repository management, extension installation, provider selection/search, stream selection, copy-URL action, and handoff to either the existing Media3 player or the Admin Catalog prefill form.
+- `MainActivity.kt`: includes the Extensions & Providers drawer entry, loads installed extensions at startup, accepts resolved stream URLs/headers/DRM/subtitle tracks through its incoming-media path, and opens the Admin Catalog with title, stream package, MIME type, headers, and non-secret DRM metadata prefilled.
 - Existing package name `com.manutech.universalplayer.clone`, namespace `com.manutech.universalstreamplayer`, version identity, NOVA signing setup, catalog, and player are retained.
 
 ## Build compatibility strategy
@@ -39,7 +40,7 @@ Even a successful compile does not prove every third-party extension works. Befo
 2. Download a known API-v1 provider and verify its SHA-256.
 3. Load it and confirm the provider registers without a classloader or binary API error.
 4. Search for content and load a title.
-5. Resolve one or more extractor streams, preserving required headers/referer and subtitles.
+5. Resolve one or more extractor streams, preserving stream headers/referer and loading provider subtitle URLs in Media3 (subtitle-specific request headers still require device validation).
 6. Play a verified HLS and DASH result through Ultimate Player's existing Media3 player.
 7. Restart the app and verify the installed extension is restored and still loads.
 8. Verify updates and rollback do not corrupt the last known-good extension package.
