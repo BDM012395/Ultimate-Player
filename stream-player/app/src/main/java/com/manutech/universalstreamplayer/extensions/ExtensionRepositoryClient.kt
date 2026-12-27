@@ -112,7 +112,7 @@ object ExtensionRepositoryClient {
         try {
             val connection = openConnection(downloadUrl)
             try {
-                val declaredLength = connection.contentLengthLong
+                val declaredLength = connection.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
                 require(declaredLength <= MAX_EXTENSION_BYTES) { "Extension package is too large." }
                 connection.inputStream.use { input ->
                     temporary.outputStream().use { output ->
@@ -127,7 +127,7 @@ object ExtensionRepositoryClient {
                             digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                         }
-                        val actualHash = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
+                        val actualHash = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
                         require(actualHash.equals(expectedHash, ignoreCase = true)) {
                             "Extension SHA-256 verification failed."
                         }
@@ -137,12 +137,17 @@ object ExtensionRepositoryClient {
                 connection.disconnect()
             }
 
-            if (destination.exists() && !destination.delete()) {
-                throw IllegalStateException("Cannot replace the previous extension package.")
+            val backup = File(pluginDirectory, destination.name + ".previous")
+            if (backup.exists()) backup.delete()
+            val hadPrevious = destination.exists()
+            if (hadPrevious && !destination.renameTo(backup)) {
+                throw IllegalStateException("Cannot preserve the previous extension package.")
             }
             if (!temporary.renameTo(destination)) {
+                if (hadPrevious) backup.renameTo(destination)
                 throw IllegalStateException("Cannot finalize the verified extension package.")
             }
+            backup.delete()
             return destination
         } catch (error: Throwable) {
             temporary.delete()
