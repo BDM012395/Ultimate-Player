@@ -565,7 +565,7 @@ class MainActivity : AppCompatActivity() {
         item("Extensions & Providers", "Manage repositories, install providers and search sources") {
             startActivity(android.content.Intent(this, ExtensionsActivity::class.java))
         }
-        item("ADMIN CATALOG", "Owner-only online media catalog manager") { showCatalogAdmin() }
+        item("MANAGE CATALOG", "Add, view, edit and remove links by their source") { showUnifiedCatalogManager() }
         if (getSharedPreferences("catalog_admin_settings", MODE_PRIVATE).contains("encrypted_admin_key")) item("ADMIN LOGOUT", "Remove saved admin access") { confirmAdminLogout() }
         item("App Updates & About", "App version, latest APK and update information") { showAboutScreen() }
         drawer.setContentView(panel)
@@ -578,6 +578,223 @@ class MainActivity : AppCompatActivity() {
         drawer.window?.setLayout((300 * resources.displayMetrics.density).toInt(), android.view.WindowManager.LayoutParams.MATCH_PARENT)
     }
 
+
+    private fun showUnifiedCatalogManager() {
+        val options = arrayOf(
+            "＋ Add Link",
+            "Local Device Links",
+            "GitHub — sports.json",
+            "GitHub — iptv.m3u",
+            "GitHub — extra-iptv.m3u",
+            "Cloudflare Admin Media Catalog"
+        )
+        AlertDialog.Builder(this).setTitle("MANAGE CATALOG")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showAddLinkDialog()
+                    1 -> showLocalCatalogItems()
+                    2 -> showGitHubCatalogItems("sports")
+                    3 -> showGitHubCatalogItems("iptv")
+                    4 -> showGitHubCatalogItems("extra-iptv")
+                    5 -> showCatalogAdmin()
+                }
+            }.setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun showLocalCatalogItems() {
+        if (libraryEntries.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Local Device Links")
+                .setMessage("इस डिवाइस पर कोई local link सेव नहीं है।")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val entries = libraryEntries.toList()
+        val labels = entries.map { "${it.title}  •  ${it.category}\nLOCAL DEVICE" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("LOCAL DEVICE — केवल इसी फोन पर")
+            .setItems(labels) { _, index -> showLocalCatalogItemActions(entries[index]) }
+            .setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun showLocalCatalogItemActions(entry: LibraryEntry) {
+        AlertDialog.Builder(this).setTitle(entry.title)
+            .setMessage("Source: Local Device\nयह कार्रवाई केवल इस डिवाइस की लाइब्रेरी पर लागू होगी।\n\n${entry.uri}")
+            .setPositiveButton("EDIT") { _, _ ->
+                val titleInput = EditText(this).apply { setText(entry.title); setSingleLine(true) }
+                val urlInput = EditText(this).apply { setText(entry.uri); setSingleLine(false); minLines = 2 }
+                val categoryInput = EditText(this).apply { setText(entry.category); setSingleLine(true) }
+                val form = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(8), dp(20), 0)
+                    addView(TextView(this@MainActivity).apply { text = "Title" }); addView(titleInput)
+                    addView(TextView(this@MainActivity).apply { text = "URL" }); addView(urlInput)
+                    addView(TextView(this@MainActivity).apply { text = "Category" }); addView(categoryInput)
+                }
+                AlertDialog.Builder(this).setTitle("Edit Local Link").setView(form)
+                    .setNegativeButton("CANCEL", null).setPositiveButton("SAVE") { _, _ ->
+                        val title = titleInput.text.toString().trim()
+                        val uri = urlInput.text.toString().trim()
+                        val category = categoryInput.text.toString().trim()
+                        if (title.isBlank() || category.isBlank() || !(uri.startsWith("https://") || uri.startsWith("http://"))) {
+                            Toast.makeText(this, "Valid title, category और HTTP/HTTPS URL जरूरी हैं।", Toast.LENGTH_LONG).show()
+                        } else {
+                            val index = libraryEntries.indexOfFirst { it.uri == entry.uri && it.source == entry.source }
+                            if (index >= 0) {
+                                libraryEntries[index] = entry.copy(title = title, uri = uri, category = category)
+                                saveLocalLibrary()
+                                Toast.makeText(this, "Local link अपडेट हो गया।", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }.show()
+            }
+            .setNegativeButton("CLOSE", null)
+            .setNeutralButton("DELETE") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Delete from Local Device?")
+                    .setMessage("'${entry.title}' को केवल इस डिवाइस की Local Library से हटाया जाएगा। Online GitHub या Cloudflare source नहीं बदलेगा।")
+                    .setNegativeButton("CANCEL", null).setPositiveButton("DELETE") { _, _ ->
+                        libraryEntries.removeAll { it.uri == entry.uri && it.source == entry.source }
+                        saveLocalLibrary()
+                        Toast.makeText(this, "केवल Local Device से हटाया गया।", Toast.LENGTH_SHORT).show()
+                    }.show()
+            }.show()
+    }
+
+    private fun showGitHubCatalogItems(source: String) {
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) {
+            Toast.makeText(this, "GitHub source management के लिए Admin login जरूरी है।", Toast.LENGTH_LONG).show()
+            showCatalogAdmin()
+            return
+        }
+        Toast.makeText(this, "GitHub source लोड हो रहा है…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val response = adminSourceRequest(endpoint, key, source)
+                val raw = response.optString("content")
+                val rows = mutableListOf<Pair<String, String>>()
+                if (source == "sports") {
+                    val root = JSONObject(raw)
+                    val items = root.optJSONArray("items") ?: JSONArray()
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i) ?: continue
+                        rows.add(item.optString("title", "Untitled") to item.optString("url"))
+                    }
+                } else {
+                    var pendingTitle = ""
+                    raw.lineSequence().forEach { line ->
+                        when {
+                            line.startsWith("#EXTINF", true) -> pendingTitle = line.substringAfterLast(',').trim().ifBlank { "Untitled" }
+                            line.isNotBlank() && !line.startsWith("#") -> {
+                                rows.add((pendingTitle.ifBlank { line.substringAfterLast('/').take(80) }) to line.trim())
+                                pendingTitle = ""
+                            }
+                        }
+                    }
+                }
+                runOnUiThread {
+                    if (rows.isEmpty()) {
+                        AlertDialog.Builder(this).setTitle("GitHub — ${source}.")
+                            .setMessage("इस source file में कोई item नहीं मिला।")
+                            .setPositiveButton("OK", null).show()
+                    } else {
+                        val labels = rows.map { "${it.first}\n${it.second}\nGITHUB: ${if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"}" }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle("GITHUB — ${source}")
+                            .setItems(labels) { _, index -> showGitHubCatalogItemActions(source, rows[index].first, rows[index].second) }
+                            .setNegativeButton("CLOSE", null).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { AlertDialog.Builder(this).setTitle("GitHub source unavailable")
+                    .setMessage(e.message ?: "Worker endpoint उपलब्ध नहीं है।")
+                    .setPositiveButton("OK", null).show() }
+            }
+        }.start()
+    }
+
+    private fun showGitHubCatalogItemActions(source: String, oldTitle: String, oldUrl: String) {
+        AlertDialog.Builder(this).setTitle(oldTitle)
+            .setMessage("Source: GitHub / ${if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"}\nयह Edit/Delete ऑनलाइन source file को बदलेगा।")
+            .setPositiveButton("EDIT") { _, _ ->
+                val titleInput = EditText(this).apply { setText(oldTitle); setSingleLine(true) }
+                val urlInput = EditText(this).apply { setText(oldUrl); setSingleLine(false); minLines = 2 }
+                val form = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
+                    addView(titleInput); addView(urlInput)
+                }
+                AlertDialog.Builder(this).setTitle("Edit GitHub Item").setView(form)
+                    .setNegativeButton("CANCEL", null).setPositiveButton("SAVE") { _, _ ->
+                        mutateGitHubCatalogItem(source, oldTitle, oldUrl, titleInput.text.toString().trim(), urlInput.text.toString().trim(), false)
+                    }.show()
+            }
+            .setNegativeButton("CANCEL", null)
+            .setNeutralButton("DELETE") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Delete from GitHub?")
+                    .setMessage("'$oldTitle' को GitHub की ${if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"} file से हटाया जाएगा। यह ऑनलाइन कैटलॉग को प्रभावित करेगा।")
+                    .setNegativeButton("CANCEL", null).setPositiveButton("DELETE") { _, _ ->
+                        mutateGitHubCatalogItem(source, oldTitle, oldUrl, "", "", true)
+                    }.show()
+            }.show()
+    }
+
+    private fun mutateGitHubCatalogItem(source: String, oldTitle: String, oldUrl: String, newTitle: String, newUrl: String, delete: Boolean) {
+        if (!delete && (newTitle.isBlank() || !(newUrl.startsWith("https://") || newUrl.startsWith("http://")))) {
+            Toast.makeText(this, "Valid title और HTTP/HTTPS URL जरूरी हैं।", Toast.LENGTH_LONG).show()
+            return
+        }
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) { showCatalogAdmin(); return }
+        Thread {
+            try {
+                val raw = adminSourceRequest(endpoint, key, source).optString("content")
+                val updated = if (source == "sports") {
+                    val root = JSONObject(raw)
+                    val items = root.optJSONArray("items") ?: JSONArray()
+                    val next = JSONArray()
+                    var found = false
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i) ?: continue
+                        if (!found && item.optString("url") == oldUrl) {
+                            found = true
+                            if (!delete) next.put(item.put("title", newTitle).put("url", newUrl))
+                        } else next.put(item)
+                    }
+                    if (!found) throw IllegalStateException("यह item अब sports.json में मौजूद नहीं है।")
+                    root.put("version", root.optInt("version", 1) + 1).put("items", next).toString(2)
+                } else {
+                    val lines = raw.lines().toMutableList()
+                    val next = mutableListOf<String>()
+                    var i = 0
+                    var found = false
+                    while (i < lines.size) {
+                        val line = lines[i]
+                        if (!found && line.trim() == oldUrl) {
+                            found = true
+                            if (!delete) {
+                                val previous = next.lastOrNull()?.takeIf { it.startsWith("#EXTINF", true) }
+                                if (previous != null) next[next.lastIndex] = "#EXTINF:-1,$newTitle"
+                                else next.add("#EXTINF:-1,$newTitle")
+                                next.add(newUrl)
+                            }
+                            i++
+                        } else { next.add(line); i++ }
+                    }
+                    if (!found) throw IllegalStateException("यह URL source playlist में नहीं मिला।")
+                    next.joinToString("\n").trimEnd() + "\n"
+                }
+                val saved = adminSourceRequest(endpoint, key, source, updated)
+                runOnUiThread {
+                    Toast.makeText(this, if (delete) "GitHub source से हटाया गया।" else "GitHub source अपडेट हुआ।", Toast.LENGTH_LONG).show()
+                    showGitHubCatalogItems(source)
+                }
+            } catch (e: Exception) {
+                runOnUiThread { AlertDialog.Builder(this).setTitle("GitHub update failed")
+                    .setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() }
+            }
+        }.start()
+    }
 
     // Owner-only catalog editor. The admin endpoint and key are entered at runtime;
     // no privileged credentials are bundled in the APK.
