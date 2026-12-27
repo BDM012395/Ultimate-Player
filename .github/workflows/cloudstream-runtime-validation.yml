@@ -60,7 +60,17 @@ jobs:
 
       - name: Build release APK (validation only)
         working-directory: stream-player
-        run: gradle --no-daemon assembleRelease
+        run: |
+          set +e
+          gradle --no-daemon --stacktrace assembleRelease > "$RUNNER_TEMP/ultimate-player-build.log" 2>&1
+          RESULT=$?
+          if [[ $RESULT -ne 0 ]]; then
+            echo "::group::Build failure details (last 250 lines)"
+            tail -n 250 "$RUNNER_TEMP/ultimate-player-build.log"
+            echo "::endgroup::"
+            exit "$RESULT"
+          fi
+          echo "Release APK compilation completed."
 
       - name: Verify APK identity and NOVA certificate
         run: |
