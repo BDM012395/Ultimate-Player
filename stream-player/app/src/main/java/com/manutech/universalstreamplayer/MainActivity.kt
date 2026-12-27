@@ -450,7 +450,7 @@ class MainActivity : AppCompatActivity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((22 * resources.displayMetrics.density).toInt(), (28 * resources.displayMetrics.density).toInt(), (16 * resources.displayMetrics.density).toInt(), 16)
-            setBackgroundResource(R.drawable.rk_menu_background)
+            setBackgroundColor(0xFF101B2B.toInt())
         }
         fun item(label: String, detail: String? = null, action: () -> Unit) {
             val block = LinearLayout(this).apply {
@@ -462,13 +462,13 @@ class MainActivity : AppCompatActivity() {
             }
             block.addView(TextView(this).apply { text = label; textSize = 17f; setTextColor(0xFFFFFFFF.toInt()) })
             if (detail != null) block.addView(TextView(this).apply {
-                text = detail; textSize = 12f; setTextColor(0xFFEBDCF4.toInt()); setPadding(0, 4, 0, 0)
+                text = detail; textSize = 12f; setTextColor(0xFF9EADBF.toInt()); setPadding(0, 4, 0, 0)
             })
             panel.addView(block)
-            panel.addView(View(this).apply { setBackgroundColor(0x66E6BD62.toInt()) }, LinearLayout.LayoutParams(-1, 1))
+            panel.addView(View(this).apply { setBackgroundColor(0xFF26364A.toInt()) }, LinearLayout.LayoutParams(-1, 1))
         }
         panel.addView(TextView(this).apply {
-            text = "राधे राधे • श्याम मिलादे"; textSize = 19f; setTextColor(0xFFFFD875.toInt()); setPadding(12, 0, 0, 20)
+            text = "ULTIMATE PLAYER ADMIN"; textSize = 19f; setTextColor(0xFF21D18B.toInt()); setPadding(12, 0, 0, 20)
         })
         item("Home", "Back to the main screen") { rootScroll.smoothScrollTo(0, 0) }
         item("Settings", "App language, audio, subtitles, downloads, storage and more") {
@@ -1156,7 +1156,7 @@ class MainActivity : AppCompatActivity() {
         // Full-bleed Radha-Krishna artwork is the app's opening brand identity.
         val splash = FrameLayout(this).apply { isClickable = true }
         splash.addView(ImageView(this).apply {
-            setImageResource(R.drawable.rk_background_hd)
+            setImageResource(R.drawable.rk_background)
             scaleType = ImageView.ScaleType.CENTER_CROP
             contentDescription = "Radha Krishna"
         }, FrameLayout.LayoutParams(-1, -1))
@@ -1172,7 +1172,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dpSplash(24), dpSplash(28), dpSplash(24), dpSplash(28))
         }
         content.addView(ImageView(this).apply {
-            setImageResource(R.drawable.rk_icon_hd)
+            setImageResource(R.drawable.rk_icon)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Radha Krishna"
         }, LinearLayout.LayoutParams(dpSplash(112), dpSplash(112)))
@@ -2763,7 +2763,7 @@ class MainActivity : AppCompatActivity() {
                         } catch (_: Exception) { }
                     }.start()
                 } else {
-                    poster.setImageResource(R.drawable.rk_icon_hd)
+                    poster.setImageResource(R.drawable.rk_icon)
                     poster.scaleType = ImageView.ScaleType.CENTER_INSIDE
                 }
                 card.addView(TextView(this).apply {
@@ -2825,7 +2825,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(-1, dp(250))
             scaleType = ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(0xFF202B3A.toInt())
-            setImageResource(R.drawable.rk_icon_hd)
+            setImageResource(R.drawable.rk_icon)
             contentDescription = entry.title + " poster"
         }
         content.addView(poster)

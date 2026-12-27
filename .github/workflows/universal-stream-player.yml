@@ -61,34 +61,6 @@ jobs:
             echo "Signing secrets missing; refusing to publish an APK that cannot update prior installs."
           fi
 
-      - name: Prepare high-resolution Radha Krishna artwork
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y imagemagick
-          APP="stream-player/app"
-          RES="$APP/src/main/res"
-          mkdir -p "$RES/drawable-nodpi"
-          curl -L --fail --retry 3 -A "UltimatePlayerAndroid/1.0 (artwork asset)" \
-            "https://upload.wikimedia.org/wikipedia/commons/7/73/Radha-_Krishna%2C_Kalighat_Painting.jpg" \
-            -o "$RUNNER_TEMP/radha-krishna-original.jpg"
-          identify "$RUNNER_TEMP/radha-krishna-original.jpg"
-          # Full-screen portrait artwork: preserve the source's native detail, crop only to phone portrait ratio.
-          convert "$RUNNER_TEMP/radha-krishna-original.jpg" -auto-orient -resize "1080x1920^" -gravity center -extent 1080x1920 -strip -quality 94 "$RES/drawable-nodpi/rk_background_hd.jpg"
-          # Dedicated square icon crop, generated from the high-resolution original rather than enlarging a tiny logo.
-          convert "$RUNNER_TEMP/radha-krishna-original.jpg" -auto-orient -resize "768x768^" -gravity center -extent 768x768 -strip -quality 94 "$RES/drawable-nodpi/rk_icon_hd.jpg"
-          # Separate menu artwork sized for the navigation drawer.
-          convert "$RUNNER_TEMP/radha-krishna-original.jpg" -auto-orient -resize "900x1600^" -gravity center -extent 900x1600 -strip -quality 92 "$RES/drawable-nodpi/rk_menu_hd.jpg"
-          identify "$RES/drawable-nodpi/rk_background_hd.jpg" "$RES/drawable-nodpi/rk_icon_hd.jpg" "$RES/drawable-nodpi/rk_menu_hd.jpg"
-          mkdir -p "$APP/src/main/assets"
-          cat > "$APP/src/main/assets/RADHA_KRISHNA_ARTWORK_LICENSE.txt" <<'EOF'
-          Radha-Krishna Kalighat Painting
-          Author: Rajan Guptta
-          Source: https://commons.wikimedia.org/wiki/File:Radha-_Krishna,_Kalighat_Painting.jpg
-          License: CC0 1.0 Universal Public Domain Dedication
-          The artwork is used as supplied and cropped/resized for app display.
-          EOF
-
       - name: Build release APK
         working-directory: stream-player
         run: gradle --no-daemon assembleRelease
