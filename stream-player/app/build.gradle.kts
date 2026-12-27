@@ -9,8 +9,8 @@ android {
         applicationId = "com.manutech.universalplayer.clone"
         minSdk = 23
         targetSdk = 35
-        versionCode = 28
-        versionName = "0.7.21"
+        versionCode = 29
+        versionName = "0.7.22"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -1,7 +1,7 @@
 {
-  "version": "0.7.21",
-  "versionCode": 28,
+  "version": "0.7.22",
+  "versionCode": 29,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.21/Universal-Player.apk",
-  "releaseNotes": "Move selected search playback above results and restore results after stopping."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.22/Universal-Player.apk",
+  "releaseNotes": "Refresh Radha-Krishna visual identity with crisp vector artwork across home, splash and player branding."
 }
