@@ -61,8 +61,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-rtsp:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
 
-    // Java ABI bridge compiles against the API; Kotlin source does not link its metadata.
-    compileOnly("com.lagradost.api:library-jvm:1.0.1") { isTransitive = false }
-    // Runtime API and its full dependency graph are packaged for extension loading.
-    runtimeOnly("com.lagradost.api:library-jvm:1.0.1")
+    // Use the Android target, not the plain JVM target: it supplies the real
+    // Android Context bridge required by CloudStream-compatible providers.
+    implementation("com.lagradost.api:library-android:1.0.1")
 }
