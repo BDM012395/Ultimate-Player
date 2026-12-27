@@ -52,6 +52,11 @@ jobs:
           ./gradlew --no-daemon :library:assemble :library:publishToMavenLocal
           test -s "$HOME/.m2/repository/com/lagradost/api/library-jvm/1.0.1/library-jvm-1.0.1.pom"
 
+      - name: Set up Gradle 8.9 for Ultimate Player
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
       - name: Configure NOVA signing
         env:
           NOVA_KEYSTORE_BASE64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
