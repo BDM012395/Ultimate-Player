@@ -450,7 +450,7 @@ class MainActivity : AppCompatActivity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((22 * resources.displayMetrics.density).toInt(), (28 * resources.displayMetrics.density).toInt(), (16 * resources.displayMetrics.density).toInt(), 16)
-            setBackgroundResource(R.drawable.rk_background_hd)
+            setBackgroundColor(0xFF2B1045.toInt())
         }
         fun item(label: String, detail: String? = null, action: () -> Unit) {
             val block = LinearLayout(this).apply {
