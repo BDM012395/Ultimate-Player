@@ -323,6 +323,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIncomingVideoIntent(incoming: android.content.Intent?) {
         if (incoming == null) return
+        if (incoming.action == "com.manutech.universalstreamplayer.ADD_TO_CATALOG") {
+            val prefill = runCatching { JSONObject(incoming.getStringExtra("admin_catalog_prefill") ?: "{}") }.getOrElse {
+                AlertDialog.Builder(this).setTitle("Catalog handoff failed").setMessage(it.message ?: "Invalid catalog data.").setPositiveButton("OK", null).show()
+                return
+            }
+            showCatalogAdmin(prefill)
+            return
+        }
         // Invalidate any slower MPD inspection started for a previous incoming intent.
         synchronized(this) { playbackRequestGeneration++ }
 
@@ -499,11 +507,11 @@ class MainActivity : AppCompatActivity() {
     // no privileged credentials are bundled in the APK.
     private data class AdminCatalogItem(val categoryId: String, val data: JSONObject)
 
-    private fun showCatalogAdmin() {
+    private fun showCatalogAdmin(prefill: JSONObject? = null) {
         val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
         val endpoint = prefs.getString("endpoint", "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev/v1/admin/catalog").orEmpty()
         val savedKey = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
-        if (savedKey != null && endpoint.isNotBlank()) { loadAdminCatalog(endpoint, savedKey); return }
+        if (savedKey != null && endpoint.isNotBlank()) { loadAdminCatalog(endpoint, savedKey, prefill); return }
         val endpointInput = EditText(this).apply { hint = "https://your-admin-worker.workers.dev/v1/admin/catalog"; setText(endpoint); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
         val keyInput = EditText(this).apply { hint = "Admin API Key"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
         val form = LinearLayout(this).apply {
@@ -519,7 +527,7 @@ class MainActivity : AppCompatActivity() {
                 Thread { try {
                     val response=adminRequest(ep,key,"GET"); val catalog=response.optJSONObject("catalog") ?: throw IllegalStateException("Worker returned no catalog.")
                     val encrypted=encryptAdminKey(key)
-                    runOnUiThread { prefs.edit().putString("endpoint",ep).putString("encrypted_admin_key",encrypted).apply(); showAdminCatalogEditor(ep,key,catalog); Toast.makeText(this,"Admin login saved on this device.",Toast.LENGTH_SHORT).show() }
+                    runOnUiThread { prefs.edit().putString("endpoint",ep).putString("encrypted_admin_key",encrypted).apply(); showAdminCatalogEditor(ep,key,catalog,prefill); Toast.makeText(this,"Admin login saved on this device.",Toast.LENGTH_SHORT).show() }
                 } catch(e:Exception) { runOnUiThread { AlertDialog.Builder(this).setTitle("Admin login failed").setMessage(e.message ?: "Unknown error").setPositiveButton("OK",null).show() } } }.start()
             } }
         }.show()
@@ -608,13 +616,13 @@ class MainActivity : AppCompatActivity() {
         } finally { connection.disconnect() }
     }
 
-    private fun loadAdminCatalog(endpoint: String, key: String) {
+    private fun loadAdminCatalog(endpoint: String, key: String, prefill: JSONObject? = null) {
         Toast.makeText(this, "Connecting to secure catalog...", Toast.LENGTH_SHORT).show()
         Thread {
             try {
                 val response = adminRequest(endpoint, key, "GET")
                 val catalog = response.optJSONObject("catalog") ?: throw IllegalStateException("Worker returned no catalog.")
-                runOnUiThread { showAdminCatalogEditor(endpoint, key, catalog) }
+                runOnUiThread { showAdminCatalogEditor(endpoint, key, catalog, prefill) }
             } catch (e: Exception) {
                 runOnUiThread { AlertDialog.Builder(this).setTitle("Admin connection failed")
                     .setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() }
@@ -622,7 +630,7 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun showAdminCatalogEditor(endpoint: String, key: String, catalog: JSONObject) {
+    private fun showAdminCatalogEditor(endpoint: String, key: String, catalog: JSONObject, prefill: JSONObject? = null) {
         val categories = catalog.optJSONArray("categories") ?: JSONArray()
         val categoryLabels = arrayOf("Movies", "Live TV & Sports", "Series")
         val categoryIds = arrayOf("movies", "videos", "series")
@@ -657,7 +665,8 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("CLOSE", null)
                 .show()
         }
-        refreshList()
+        if (prefill != null) showAdminItemForm(endpoint, key, catalog, categories, null, ::refreshList, prefill)
+        else refreshList()
     }
 
     private fun showAdminItemActions(
@@ -694,7 +703,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAdminItemForm(
         endpoint: String, key: String, catalog: JSONObject, categories: JSONArray,
-        editing: Pair<String, JSONObject>?, refresh: () -> Unit
+        editing: Pair<String, JSONObject>?, refresh: () -> Unit, prefill: JSONObject? = null
     ) {
         val title = EditText(this).apply { hint = "Title"; setText(editing?.second?.optString("title") ?: "") }
         val fullPackage = EditText(this).apply {
