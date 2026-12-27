@@ -392,7 +392,7 @@ class MainActivity : AppCompatActivity() {
             val isRemoteStreamUrl = sharedUri.scheme == "http" || sharedUri.scheme == "https"
             val sharedPath = (sharedUri.path ?: sharedUri.toString().substringBefore('?'))
                 .lowercase(java.util.Locale.ROOT)
-            val displayName = queryDisplayName(sharedUri)
+            val displayName = incoming.getStringExtra("media_title")?.trim()?.takeIf { it.isNotBlank() } ?: queryDisplayName(sharedUri)
             // Restore the proven v1.10.57-v1.10.59 routing:
             // remote URLs are direct playback targets, including remote .m3u8 links.
             // Local/content playlist files are imported into the library.
