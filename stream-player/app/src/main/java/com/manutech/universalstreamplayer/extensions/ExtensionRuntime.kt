@@ -153,9 +153,62 @@ object ExtensionRuntime {
             file.isFile && file.extension.equals("cs3", ignoreCase = true)
         }?.sortedBy { it.name }?.mapNotNull { packageFile ->
             val hashFile = File(directory, packageFile.name + ".sha256")
-            if (!hashFile.isFile) return@mapNotNull null
-            runCatching { load(context, packageFile, hashFile.readText().trim()) }.getOrNull()
+            val previousPackage = File(directory, packageFile.name + ".previous")
+            val previousHash = File(directory, hashFile.name + ".previous")
+
+            val current = if (hashFile.isFile) {
+                runCatching { load(context, packageFile, hashFile.readText().trim()) }.getOrNull()
+            } else null
+
+            if (current != null) {
+                // The new version has passed hash verification and runtime loading.
+                previousPackage.delete()
+                previousHash.delete()
+                current
+            } else if (previousPackage.isFile && previousHash.isFile) {
+                // A verified download can still be incompatible at runtime. Restore
+                // the last-known-good package rather than leaving a broken update.
+                removeRegisteredProviders(context, packageFile.absolutePath)
+                packageFile.delete()
+                hashFile.delete()
+                val restoredPackage = previousPackage.renameTo(packageFile)
+                val restoredHash = previousHash.renameTo(hashFile)
+                if (restoredPackage && restoredHash) {
+                    runCatching { load(context, packageFile, hashFile.readText().trim()) }.getOrNull()
+                } else {
+                    if (restoredPackage) packageFile.renameTo(previousPackage)
+                    if (restoredHash) hashFile.renameTo(previousHash)
+                    null
+                }
+            } else {
+                null
+            }
         } ?: emptyList()
+    }
+
+    private fun removeRegisteredProviders(context: Context, packagePath: String) {
+        runCatching {
+            val holderClass = Class.forName(API_HOLDER, true, context.classLoader)
+            val holder = holderClass.getField("INSTANCE").get(null)
+            val allProviders = holderClass.getMethod("getAllProviders").invoke(holder) as? MutableCollection<Any>
+            val staleProviders = allProviders?.filter { readProperty(it, "sourcePlugin") == packagePath }.orEmpty()
+            val removeMapping = holderClass.methods.firstOrNull {
+                it.name == "removePluginMapping" && it.parameterCount == 1
+            }
+            staleProviders.forEach { provider ->
+                runCatching { removeMapping?.invoke(holder, provider) }
+                allProviders?.remove(provider)
+            }
+        }
+        runCatching {
+            val extractorClass = Class.forName(
+                "com.lagradost.cloudstream3.utils.ExtractorApiKt",
+                true,
+                context.classLoader
+            )
+            val extractors = extractorClass.getMethod("getExtractorApis").invoke(null) as? MutableCollection<Any>
+            extractors?.removeAll { readProperty(it, "sourcePlugin") == packagePath }
+        }
     }
 
     fun loadedExtensions(): List<LoadedExtension> = loaded.values.sortedBy { it.displayName }
