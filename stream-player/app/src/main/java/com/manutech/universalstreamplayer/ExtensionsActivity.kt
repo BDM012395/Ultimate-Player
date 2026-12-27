@@ -336,6 +336,10 @@ class ExtensionsActivity : Activity() {
     }
 
     private fun addStreamToCatalog(title: String, stream: ExtensionRuntime.ResolvedStream, mediaType: String?) {
+        if (!stream.drmKey.isNullOrBlank() && stream.drmLicenseUrl.isNullOrBlank()) {
+            message("Secure catalog save blocked", "This provider supplied a direct DRM content key instead of a license-server URL. The key will not be copied into the online catalog. You can still play this stream in the current session.")
+            return
+        }
         val headers = JSONObject()
         stream.headers.forEach { (key, value) -> headers.put(key, value) }
         stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
@@ -344,7 +348,6 @@ class ExtensionsActivity : Activity() {
         stream.drmUuid?.let { drm.put("uuid", it) }
         stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
         stream.drmKid?.let { drm.put("kid", it) }
-        stream.drmKey?.let { drm.put("key", it) }
         stream.drmKeyType?.let { drm.put("kty", it) }
         val keyParameters = JSONObject()
         stream.drmKeyRequestParameters.forEach { (key, value) -> keyParameters.put(key, value) }
