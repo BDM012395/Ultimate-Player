@@ -1,7 +1,7 @@
 {
-  "version": "0.7.18",
-  "versionCode": 25,
+  "version": "0.7.19",
+  "versionCode": 26,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.18/Universal-Player.apk",
-  "releaseNotes": "Slightly larger player and reliable home screen restoration after Back."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.19/Universal-Player.apk",
+  "releaseNotes": "Fix IPTV Back-to-home behavior, add global search and move About/Updates to bottom of menu."
 }
