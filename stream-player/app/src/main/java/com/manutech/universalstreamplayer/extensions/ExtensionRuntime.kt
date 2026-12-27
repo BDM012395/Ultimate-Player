@@ -32,6 +32,12 @@ object ExtensionRuntime {
         val mediaType: String?
     )
 
+    data class ResolvedSubtitle(
+        val language: String,
+        val url: String,
+        val headers: Map<String, String>
+    )
+
     data class ResolvedStream(
         val sourceName: String,
         val url: String,
@@ -44,7 +50,8 @@ object ExtensionRuntime {
         val drmKid: String?,
         val drmKey: String?,
         val drmKeyType: String?,
-        val drmKeyRequestParameters: Map<String, String>
+        val drmKeyRequestParameters: Map<String, String>,
+        val subtitles: List<ResolvedSubtitle>
     )
 
     data class LoadedExtension internal constructor(
@@ -185,7 +192,29 @@ object ExtensionRuntime {
             ?: throw IllegalStateException("Provider returned no playback data.")
 
         val links = Collections.synchronizedList(mutableListOf<ResolvedStream>())
-        val subtitleCallback = Function1<Any?, Unit> { Unit }
+        val subtitles = Collections.synchronizedList(mutableListOf<ResolvedSubtitle>())
+        val subtitleCallback = Function1<Any?, Unit> { subtitle ->
+            if (subtitle != null) {
+                val subtitleUrl = readProperty(subtitle, "url") as? String
+                if (!subtitleUrl.isNullOrBlank() &&
+                    (subtitleUrl.startsWith("https://", true) || subtitleUrl.startsWith("http://", true))
+                ) {
+                    @Suppress("UNCHECKED_CAST")
+                    val subtitleHeaders = (readProperty(subtitle, "headers") as? Map<*, *>)
+                        ?.mapNotNull { (key, value) ->
+                            if (key is String && value is String) key to value else null
+                        }?.toMap() ?: emptyMap()
+                    subtitles.add(
+                        ResolvedSubtitle(
+                            language = readProperty(subtitle, "lang") as? String ?: "Unknown",
+                            url = subtitleUrl,
+                            headers = subtitleHeaders
+                        )
+                    )
+                }
+            }
+            Unit
+        }
         val linkCallback = Function1<Any?, Unit> { link ->
             if (link != null) {
                 val url = readProperty(link, "url") as? String
@@ -208,7 +237,8 @@ object ExtensionRuntime {
                             drmKeyRequestParameters = (readProperty(link, "keyRequestParameters") as? Map<*, *>)
                                 ?.mapNotNull { (key, value) ->
                                     if (key is String && value is String) key to value else null
-                                }?.toMap() ?: emptyMap()
+                                }?.toMap() ?: emptyMap(),
+                            subtitles = subtitles.toList()
                         )
                     )
                 }
