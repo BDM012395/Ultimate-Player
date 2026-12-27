@@ -674,7 +674,69 @@ class MainActivity : AppCompatActivity() {
             setText(editing?.second?.let { it.optString("streamUrl").ifBlank { it.optString("url") } } ?: "")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
-        val poster = EditText(this).apply { hint = "Poster image URL (optional — paste image URL if auto-detect cannot find one)"; setText(editing?.second?.optString("posterUrl") ?: "") }
+        val poster = EditText(this).apply { hint = "Poster image URL (optional — paste manually if link has no image)"; setText(editing?.second?.optString("posterUrl") ?: "") }
+        val metadataStatus = TextView(this).apply {
+            text = "Stream/page link से उपलब्ध title, poster और description अपने-आप लाने की कोशिश करें। बाकी जानकारी manually भर सकते हैं।"
+            setTextColor(0xFFB8C0CC.toInt())
+            setPadding(0, dp(4), 0, dp(6))
+        }
+        val detectMetadata = Button(this).apply {
+            text = "लिंक से जानकारी लाएँ"
+            isAllCaps = false
+            setOnClickListener {
+                val raw = stream.text.toString().trim().ifBlank {
+                    runCatching {
+                        val packageText = fullPackage.text.toString().trim()
+                        if (packageText.startsWith("NOVA_PLAYBACK_V1:")) {
+                            val obj = JSONObject(packageText.removePrefix("NOVA_PLAYBACK_V1:"))
+                            obj.optString("url").ifBlank { obj.optString("streamUrl") }
+                        } else ""
+                    }.getOrDefault("")
+                }
+                if (!raw.startsWith("http://", true) && !raw.startsWith("https://", true)) {
+                    stream.error = "पहले HTTP/HTTPS stream या page link डालें"
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                metadataStatus.text = "लिंक से उपलब्ध जानकारी खोजी जा रही है…"
+                Thread {
+                    try {
+                        val info = detectLinkMetadata(raw)
+                        val host = runCatching { URL(raw).host.removePrefix("www.") }.getOrDefault("")
+                        runOnUiThread {
+                            if (info.title.isNotBlank() && !info.title.equals(host, true)) title.setText(info.title)
+                            if (poster.text.isNullOrBlank() && info.image.isNotBlank()) poster.setText(info.image)
+                            if (description.text.isNullOrBlank() && info.description.isNotBlank()) description.setText(info.description)
+                            if (editing == null) {
+                                val target = when (info.category) {
+                                    "Movies" -> 0
+                                    "Live Sports" -> 1
+                                    "Series" -> 2
+                                    else -> category.selectedItemPosition
+                                }
+                                category.setSelection(target)
+                            }
+                            val found = buildList {
+                                if (info.title.isNotBlank() && !info.title.equals(host, true)) add("नाम")
+                                if (info.image.isNotBlank()) add("पोस्टर")
+                                if (info.description.isNotBlank()) add("विवरण")
+                            }
+                            metadataStatus.text = if (found.isEmpty()) {
+                                "इस लिंक से उपयोगी जानकारी नहीं मिली। बाकी जानकारी मैन्युअली भर सकते हैं।"
+                            } else {
+                                "मिली जानकारी भरी गई: " + found.joinToString(" • ") + "। साल, Genre या Rating न मिले तो मैन्युअली भरें।"
+                            }
+                            isEnabled = true
+                        }
+                    } catch (_: Exception) {
+                        runOnUiThread {
+                            metadataStatus.text = "लिंक से जानकारी नहीं मिली। बाकी फ़ील्ड मैन्युअली भर सकते हैं।"
+                            isEnabled = true
+                        }
+                    }
+                }.start()
+            }
+        }
         val category = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
         }
@@ -745,11 +807,8 @@ class MainActivity : AppCompatActivity() {
             addView(TextView(this@MainActivity).apply { text = "Category"; setTextColor(0xFFFFFFFF.toInt()) })
             addView(category); addView(title); addView(fullPackage); addView(autoFill)
             addView(stream)
-            addView(TextView(this@MainActivity).apply {
-                text = "Poster के लिए अपनी image URL नीचे manually डालें।"
-                setTextColor(0xFFB8C0CC.toInt())
-                setPadding(0, dp(4), 0, dp(6))
-            })
+            addView(detectMetadata)
+            addView(metadataStatus)
             addView(poster); addView(description); addView(year); addView(genre); addView(rating)
             addView(mimeType); addView(headersJson); addView(drmJson)
             addView(TextView(this@MainActivity).apply {
