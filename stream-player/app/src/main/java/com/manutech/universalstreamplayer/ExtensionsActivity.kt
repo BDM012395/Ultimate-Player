@@ -221,23 +221,31 @@ class ExtensionsActivity : Activity() {
             message("Incompatible extension", "This extension declares API version ${extension.apiVersion}. This build supports API version 1.")
             return
         }
-        if (ExtensionRuntime.loadedExtensions().any { it.internalName == extension.internalName }) {
-            message("Already loaded", "This extension is active. Restart Ultimate Player after installing an update.")
+        val installed = ExtensionRuntime.loadedExtensions().firstOrNull { it.internalName == extension.internalName }
+        if (installed != null && extension.version <= installed.version) {
+            message("Already up to date", "${extension.name} v${installed.version} is already loaded.")
             return
         }
-        setBusy("Downloading and verifying ${extension.name}…")
+        setBusy(if (installed == null) "Downloading and verifying ${extension.name}…" else "Updating ${extension.name}…")
         worker.execute {
             try {
                 val directory = java.io.File(filesDir, "extensions")
                 val packageFile = ExtensionRepositoryClient.downloadVerified(extension, directory)
-                val loaded = ExtensionRuntime.load(this, packageFile, extension.fileHash ?: "")
-                mainHandler.post {
-                    message("Extension loaded", "${loaded.displayName} is ready. Select its provider below to search.")
-                    showLoadedProviders(ExtensionRuntime.loadedExtensions().map { it.displayName })
+                if (installed != null) {
+                    mainHandler.post {
+                        message("Extension update ready", "${extension.name} v${extension.version} was verified and installed. Restart Ultimate Player to activate the new version.")
+                        showLoadedProviders(ExtensionRuntime.loadedExtensions().map { it.displayName })
+                    }
+                } else {
+                    val loaded = ExtensionRuntime.load(this, packageFile, extension.fileHash ?: "")
+                    mainHandler.post {
+                        message("Extension loaded", "${loaded.displayName} is ready. Select its provider below to search.")
+                        showLoadedProviders(ExtensionRuntime.loadedExtensions().map { it.displayName })
+                    }
                 }
             } catch (error: Throwable) {
                 mainHandler.post {
-                    message("Could not load extension", error.message ?: error.javaClass.simpleName)
+                    message("Could not install extension", error.message ?: error.javaClass.simpleName)
                     showLoadedProviders(ExtensionRuntime.loadedExtensions().map { it.displayName })
                 }
             }
