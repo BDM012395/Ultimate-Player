@@ -63,5 +63,5 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-rtsp:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     // Pinned CloudStream extension API; runtime loading remains in Ultimate Player.
-    implementation("com.github.recloudstream.cloudstream:library:v4.9.1")
+    implementation("com.github.recloudstream.cloudstream:library-jvm:v4.9.1")
 }
