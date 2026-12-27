@@ -10,6 +10,7 @@ android {
         targetSdk = 35
         versionCode = 32
         versionName = "0.7.25"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -68,4 +69,7 @@ dependencies {
     // Match CloudStream's Android runtime support for NewPipe NIO and legacy TLS.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation("org.conscrypt:conscrypt-android:2.5.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
