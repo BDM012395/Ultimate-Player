@@ -6,10 +6,6 @@ on:
     paths:
       - "stream-player/**"
       - ".github/workflows/cloudstream-api-compatibility.yml"
-  push:
-    branches: ["feature/cloudstream-runtime-foundation"]
-    paths:
-      - ".github/workflows/cloudstream-api-compatibility.yml"
   workflow_dispatch:
 
 permissions:
