@@ -175,8 +175,8 @@ object ExtensionRepositoryClient {
                 throw error
             }
 
-            packageBackup.delete()
-            hashBackup.delete()
+            // Keep the previous verified package until the new one successfully loads
+            // after restart. ExtensionRuntime removes these backups on successful load.
             return destination
         } catch (error: Throwable) {
             temporary.delete()
