@@ -2226,6 +2226,7 @@ class MainActivity : AppCompatActivity() {
                                 setOnClickListener {
                                     results.visibility = View.GONE
                                     searchBox.clearFocus()
+                                    ensurePlayerAttachedToHome()
                                     try {
                                         setPlayerOnlyVisible(true)
                                         play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
@@ -3783,15 +3784,19 @@ class MainActivity : AppCompatActivity() {
             scrollParent.addView(rootScroll, android.view.ViewGroup.LayoutParams(-1, -1))
         }
         val currentParent = playerContainer.parent as? android.view.ViewGroup
-        if (currentParent !== rootContent) {
-            currentParent?.removeView(playerContainer)
-            val insertIndex = 1.coerceAtMost(rootContent.childCount)
+        if (currentParent !== rootContent) currentParent?.removeView(playerContainer)
+        // Keep the active player directly below the search field and above results/library.
+        val targetIndex = 2.coerceAtMost(rootContent.childCount)
+        val existingIndex = if (playerContainer.parent === rootContent) rootContent.indexOfChild(playerContainer) else -1
+        if (existingIndex != targetIndex) {
+            if (existingIndex >= 0) rootContent.removeView(playerContainer)
             rootContent.addView(
                 playerContainer,
-                insertIndex,
+                targetIndex.coerceAtMost(rootContent.childCount),
                 LinearLayout.LayoutParams(-1, (230 * resources.displayMetrics.density).toInt())
             )
         }
+        findViewById<View?>(R.id.home_search_results)?.visibility = View.GONE
         manualActionBar?.let { bar ->
             val barParent = bar.parent as? android.view.ViewGroup
             if (barParent !== rootContent) {
@@ -4834,6 +4839,9 @@ class MainActivity : AppCompatActivity() {
         playerContainer.visibility = View.GONE
         manualActionBar?.visibility = View.GONE
         findViewById<View?>(R.id.player_empty_state)?.visibility = View.GONE
+        val homeSearch = findViewById<EditText>(R.id.home_search_box)
+        val homeResults = findViewById<View>(R.id.home_search_results)
+        homeResults.visibility = if (homeSearch.text.toString().isNotBlank()) View.VISIBLE else View.GONE
         rootScroll.post { rootScroll.requestLayout(); rootContent.requestLayout() }
         status.text = "Ready to play"
         setIntent(android.content.Intent(this, MainActivity::class.java).apply {
