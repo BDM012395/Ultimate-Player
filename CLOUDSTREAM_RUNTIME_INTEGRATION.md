@@ -10,6 +10,8 @@ No CloudStream application UI, launcher, application identity, updater, or separ
 
 - Upstream: https://github.com/recloudstream/cloudstream
 - Release examined: **v4.9.1** (published 2026-11-09)
+- Pinned source commit: `c92e0cf02eda0429fbb4b2fcea4b528cb65aa9fb` in the `cloudstream-upstream/` Git submodule.
+- App dependency is pinned to `com.github.recloudstream.cloudstream:library-jvm:v4.9.1` so the app can retain its existing compileSdk 35 rather than consuming the Android AAR that requires compileSdk 37.
 - License: GNU General Public License v3.0 (see `licenses/CLOUDSTREAM-GPL-3.0.txt`)
 - Relevant upstream areas:
   - `library/src/commonMain/kotlin/com/lagradost/cloudstream3/plugins/BasePlugin.kt`
@@ -25,6 +27,15 @@ No CloudStream application UI, launcher, application identity, updater, or separ
 The current Ultimate Player Android project uses AGP 8.7.3, Kotlin 2.0.21, compileSdk 35, and Java 17. CloudStream v4.9.1's library build uses the Android Kotlin Multiplatform Library plugin from AGP 9.1.1, Kotlin 2.4.0, compileSdk 37, and a large multiplatform dependency catalog. Its app module also depends on CloudStream's shared and library modules and a broader runtime stack.
 
 Therefore, simply copying PluginManager.kt or adding a DexClassLoader is not a working integration: provider bytecode references CloudStream API classes and methods that must exist with compatible binary signatures. A fake or partial API shim would cause extension load failures or runtime crashes.
+
+## Implemented foundation on the isolated feature branch
+
+- `ExtensionRepositoryClient.kt`: HTTPS-only repository and plugin-list retrieval, bounded response sizes, SHA-256-required package downloads, safe filenames, temporary staging, and verified install files with persisted hash sidecars.
+- `ExtensionRuntime.kt`: verifies package hashes again before loading, reads the extension manifest, loads the extension class with Android `PathClassLoader`, supplies the Android plugin base class, registers providers, and exposes provider search and stream-resolution callbacks.
+- `ExtensionsActivity.kt`: Ultimate Player-native repository management, extension installation, provider selection/search, stream selection, and handoff to the existing Media3 player.
+- `MainActivity.kt` adds the Extensions & Providers drawer entry and loads verified installed extensions at startup.
+
+These components are implementation work, not yet proof that every third-party extension is compatible. Real provider tests and playback verification remain mandatory.
 
 ## Required implementation stages
 
