@@ -141,6 +141,7 @@ class MainActivity : AppCompatActivity() {
     private val libraryPrefs by lazy { getSharedPreferences("nova_local_library", MODE_PRIVATE) }
     private val homeSearchExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var homeSearchGeneration = 0
+    @Volatile private var homeProviderNames: List<String> = emptyList()
     private val homeProviderPrefs by lazy { getSharedPreferences("home_provider_selection", MODE_PRIVATE) }
 
     private val playlistPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -306,6 +307,28 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == 73016) {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) showLocalFiles()
             else Toast.makeText(this, "लोकल वीडियो दिखाने के लिए वीडियो अनुमति जरूरी है।", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val spinner = findViewById<Spinner?>(R.id.home_provider_spinner) ?: return
+        homeSearchExecutor.execute {
+            val names = runCatching {
+                ExtensionRuntime.loadInstalled(applicationContext)
+                ExtensionRuntime.providerNames()
+            }.getOrDefault(emptyList())
+            homeProviderNames = names.distinct().sorted()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val choices = listOf("All Providers") + homeProviderNames
+                val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
+                    it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                }
+                spinner.adapter = adapter
+                val selected = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+                spinner.setSelection(choices.indexOf(selected).takeIf { it >= 0 } ?: 0, false)
+            }
         }
     }
 
@@ -2283,12 +2306,11 @@ class MainActivity : AppCompatActivity() {
         val results = findViewById<LinearLayout>(R.id.home_search_results)
         val handler = android.os.Handler(mainLooper)
         var pending: Runnable? = null
-        var providerNames = emptyList<String>()
         var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
 
         fun updateProviderChoices(names: List<String>) {
-            providerNames = names.distinct().sorted()
-            val choices = listOf("All Providers") + providerNames
+            homeProviderNames = names.distinct().sorted()
+            val choices = listOf("All Providers") + homeProviderNames
             val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
                 it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             }
@@ -2363,7 +2385,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     results.visibility = View.VISIBLE
-                    val providers = if (selectedProvider == "All Providers") providerNames else listOf(selectedProvider)
+                    val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
                     if (providers.isEmpty()) {
                         if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
                             text = "कोई लोकल परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
