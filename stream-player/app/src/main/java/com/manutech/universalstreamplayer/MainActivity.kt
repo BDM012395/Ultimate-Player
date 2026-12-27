@@ -170,6 +170,7 @@ class MainActivity : AppCompatActivity() {
         installGestureIndicator()
         url = findViewById(R.id.url_input)
         status = findViewById(R.id.status_text)
+        installHomeSearch()
         zoomDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 if (!isFullscreen || isInPictureInPictureMode) return false
@@ -2182,6 +2183,67 @@ class MainActivity : AppCompatActivity() {
         originalParent.addView(screen, android.view.ViewGroup.LayoutParams(-1, -1))
     }
 
+    private fun installHomeSearch() {
+        val searchBox = findViewById<EditText>(R.id.home_search_box)
+        val results = findViewById<LinearLayout>(R.id.home_search_results)
+        val handler = android.os.Handler(mainLooper)
+        var pending: Runnable? = null
+        searchBox.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                pending?.let { handler.removeCallbacks(it) }
+                val query = s?.toString()?.trim().orEmpty()
+                val task = Runnable {
+                    results.removeAllViews()
+                    if (query.isBlank()) {
+                        results.visibility = View.GONE
+                        return@Runnable
+                    }
+                    val normalized = query.lowercase()
+                    val matches = libraryEntries.filter { entry ->
+                        val searchable = listOf(entry.title, entry.category, entry.language, entry.seriesName, entry.seasonName).joinToString(" ").lowercase()
+                        searchable.contains(normalized) ||
+                            (normalized in listOf("cricket", "क्रिकेट") && listOf("sport", "cricket", "live").any { searchable.contains(it) }) ||
+                            (normalized in listOf("live tv", "livetv", "टीवी") && entry.category.startsWith("IPTV: ")) ||
+                            (normalized in listOf("रामायण", "ramayan", "ramayana") && listOf("ram", "ramayan", "myth", "devotional", "bhakti").any { searchable.contains(it) })
+                    }.distinctBy { it.uri }.take(15)
+                    if (matches.isEmpty()) {
+                        results.addView(TextView(this@MainActivity).apply {
+                            text = "कोई संबंधित चैनल या वीडियो नहीं मिला"
+                            setTextColor(0xFFD9C6E8.toInt())
+                            setPadding(dp(14), dp(12), dp(14), dp(12))
+                        })
+                    } else {
+                        matches.forEach { entry ->
+                            results.addView(TextView(this@MainActivity).apply {
+                                text = "▶  ${entry.title}\n     ${entry.category.removePrefix("IPTV: ")}"
+                                textSize = 14f
+                                setTextColor(0xFFFFFFFF.toInt())
+                                setPadding(dp(14), dp(10), dp(14), dp(10))
+                                setBackgroundColor(0xFF1C2634.toInt())
+                                isClickable = true
+                                setOnClickListener {
+                                    results.visibility = View.GONE
+                                    searchBox.clearFocus()
+                                    try {
+                                        if (entry.category.startsWith("IPTV: ")) setPlayerOnlyVisible(true)
+                                        play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
+                                    } catch (e: Exception) {
+                                        Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+                        }
+                    }
+                    results.visibility = View.VISIBLE
+                }
+                pending = task
+                handler.postDelayed(task, 160)
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+    }
+
     private fun closeIptvScreen() {
         isIptvScreen = false
         val screen = iptvScreenContainer ?: return
@@ -2193,7 +2255,20 @@ class MainActivity : AppCompatActivity() {
             originalParent.addView(rootScroll, android.view.ViewGroup.LayoutParams(-1, -1))
             rootContent.addView(playerContainer, 1, LinearLayout.LayoutParams(-1, (230 * resources.displayMetrics.density).toInt()))
             manualActionBar?.let { bar -> (bar.parent as? android.view.ViewGroup)?.removeView(bar); rootContent.addView(bar, 2) }
-            for (index in 0 until rootContent.childCount) rootContent.getChildAt(index).visibility = View.VISIBLE
+            val playbackStillActive = currentPlaybackUri != null && player?.let {
+                it.mediaItemCount > 0 && it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED
+            } == true
+            playerContainer.visibility = if (playbackStillActive) View.VISIBLE else View.GONE
+            manualActionBar?.visibility = if (playbackStillActive) View.VISIBLE else View.GONE
+            findViewById<View?>(R.id.player_empty_state)?.visibility = View.GONE
+            rootFrame.visibility = View.VISIBLE
+            rootContent.visibility = View.VISIBLE
+            rootScroll.visibility = View.VISIBLE
+            for (index in 0 until rootContent.childCount) {
+                val child = rootContent.getChildAt(index)
+                if (child !== playerContainer && child !== manualActionBar) child.visibility = View.VISIBLE
+            }
+            rootScroll.post { rootScroll.requestLayout(); rootContent.requestLayout() }
         }
     }
 
