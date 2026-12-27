@@ -3717,6 +3717,7 @@ class MainActivity : AppCompatActivity() {
         }
         currentPlaybackUri = uri
         currentPlaybackHeaders = requestHeaders.toMap()
+        findViewById<View?>(R.id.player_empty_state)?.visibility = View.GONE
         if (uri.scheme !in listOf("http","https","content","file")) { status.text = "Unsupported URL."; return }
         val path = uri.path.orEmpty().lowercase()
         val isDashManifest = path.substringBefore('?').endsWith(".mpd") ||
@@ -4370,7 +4371,12 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) return
-        val openIntent = android.content.Intent(this, MainActivity::class.java).apply {
+        val openIntent = if (savedUri != null) {
+            android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(savedUri, contentResolver.getType(savedUri) ?: "video/*")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } else android.content.Intent(this, MainActivity::class.java).apply {
             flags = android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pending = PendingIntent.getActivity(
@@ -4477,7 +4483,7 @@ class MainActivity : AppCompatActivity() {
         manualRecordingActive = false
         refreshManualRecordingButtons()
         manualRecordingConnection?.disconnect()
-        showRecordingNotification("रिकॉर्डिंग सेव हो रही है", "कृपया प्रतीक्षा करें…", ongoing = true)
+        showRecordingNotification("रिकॉर्डिंग बंद — फाइल तैयार हो रही है", "सेव पूरा होने तक प्रतीक्षा करें।", ongoing = false)
         status.text = "Stopping recording…"
         Toast.makeText(this, "रिकॉर्डिंग बंद करके Movies फ़ोल्डर में सेव की जा रही है।", Toast.LENGTH_SHORT).show()
     }
