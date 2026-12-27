@@ -292,7 +292,9 @@ object ExtensionRuntime {
         val linkCallback = Function1<Any?, Unit> { link ->
             if (link != null) {
                 val url = readProperty(link, "url") as? String
-                if (!url.isNullOrBlank()) {
+                if (!url.isNullOrBlank() &&
+                    (url.startsWith("https://", true) || url.startsWith("http://", true))
+                ) {
                     @Suppress("UNCHECKED_CAST")
                     val headers = readProperty(link, "headers") as? Map<String, String> ?: emptyMap()
                     links.add(
