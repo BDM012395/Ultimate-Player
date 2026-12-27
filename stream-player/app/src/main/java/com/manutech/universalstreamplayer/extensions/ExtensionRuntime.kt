@@ -61,6 +61,9 @@ object ExtensionRuntime {
     private const val API_HOLDER = "com.lagradost.cloudstream3.APIHolder"
 
     fun load(context: Context, packageFile: File, expectedSha256: String): LoadedExtension {
+        // Initialize the Android-specific CloudStream API context before extension
+        // code runs; the JVM target intentionally has a no-op context bridge.
+        com.lagradost.api.setContext(context.applicationContext)
         val extensionsDir = File(context.filesDir, "extensions").canonicalFile
         val canonicalFile = packageFile.canonicalFile
         require(canonicalFile.parentFile == extensionsDir) {
