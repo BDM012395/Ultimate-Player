@@ -335,6 +335,16 @@ class ExtensionsActivity : Activity() {
         }
         val headers = JSONObject()
         stream.headers.forEach { (key, value) -> headers.put(key, value) }
+        val drm = JSONObject()
+        stream.drmUuid?.let { drm.put("uuid", it) }
+        stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
+        stream.drmKid?.let { drm.put("kid", it) }
+        stream.drmKey?.let { drm.put("key", it) }
+        stream.drmKeyType?.let { drm.put("kty", it) }
+        val keyParameters = JSONObject()
+        stream.drmKeyRequestParameters.forEach { (key, value) -> keyParameters.put(key, value) }
+        if (keyParameters.length() > 0) drm.put("keyRequestParameters", keyParameters)
+        if (stream.drmUuid != null && headers.length() > 0) drm.put("licenseRequestHeaders", headers)
         val intent = Intent(this, MainActivity::class.java).apply {
             action = "com.manutech.universalstreamplayer.PLAY_STREAM"
             putExtra("media_url", stream.url)
@@ -342,6 +352,7 @@ class ExtensionsActivity : Activity() {
             putExtra("media_mime", mime)
             putExtra("media_referer", stream.referer)
             putExtra("media_headers", headers.toString())
+            if (stream.drmUuid != null) putExtra("universal_player_drm", drm.toString())
         }
         startActivity(intent)
         finish()
