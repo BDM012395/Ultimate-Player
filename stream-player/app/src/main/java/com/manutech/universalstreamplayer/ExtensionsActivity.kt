@@ -71,7 +71,13 @@ class ExtensionsActivity : AppCompatActivity() {
         repositoryUrls.addAll(getSharedPreferences("extension_repositories", MODE_PRIVATE)
             .getStringSet("urls", emptySet()).orEmpty())
         if (repositoryUrls.isEmpty()) {
-            repositoryUrls.add("https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json")
+            repositoryUrls.addAll(
+                listOf(
+                    "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json",
+                    "https://raw.githubusercontent.com/self-similarity/MegaRepo/builds/repo.json",
+                    "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json"
+                )
+            )
             saveRepositories()
         }
 
