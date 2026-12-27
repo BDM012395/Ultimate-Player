@@ -4740,9 +4740,19 @@ class MainActivity : AppCompatActivity() {
             setPlayerOnlyVisible(false)
             isExternalPlayerOnly = false
         }
+        // Rebuild the normal home hierarchy explicitly after playback/fullscreen.
+        // This avoids leaving only the blurred window background visible.
+        rootFrame.visibility = View.VISIBLE
+        rootContent.visibility = View.VISIBLE
+        rootScroll.visibility = View.VISIBLE
+        for (index in 0 until rootContent.childCount) {
+            val child = rootContent.getChildAt(index)
+            child.visibility = if (child === playerContainer || child === manualActionBar) View.GONE else View.VISIBLE
+        }
         playerContainer.visibility = View.GONE
         manualActionBar?.visibility = View.GONE
         findViewById<View?>(R.id.player_empty_state)?.visibility = View.GONE
+        rootScroll.post { rootScroll.requestLayout(); rootContent.requestLayout() }
         status.text = "Ready to play"
         setIntent(android.content.Intent(this, MainActivity::class.java).apply {
             action = android.content.Intent.ACTION_MAIN

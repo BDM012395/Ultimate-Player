@@ -1,7 +1,7 @@
 {
-  "version": "0.7.17",
-  "versionCode": 24,
+  "version": "0.7.18",
+  "versionCode": 25,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.17/Universal-Player.apk",
-  "releaseNotes": "Player auto-show and Back button behavior improvements."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.18/Universal-Player.apk",
+  "releaseNotes": "Slightly larger player and reliable home screen restoration after Back."
 }
