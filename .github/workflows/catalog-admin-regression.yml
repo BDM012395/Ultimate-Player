@@ -1,0 +1,47 @@
+name: Catalog Admin Regression Build
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "stream-player/**"
+      - ".github/workflows/catalog-admin-regression.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Configure Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Compile release APK (no publishing)
+        working-directory: stream-player
+        run: gradle --no-daemon assembleRelease
+      - name: Verify APK output and app identity
+        run: |
+          set -euo pipefail
+          APK="stream-player/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [[ ! -f "$APK" ]]; then APK="stream-player/app/build/outputs/apk/release/app-release.apk"; fi
+          test -s "$APK"
+          grep -F 'applicationId = "com.manutech.universalplayer.clone"' stream-player/app/build.gradle.kts
+          grep -F 'namespace = "com.manutech.universalstreamplayer"' stream-player/app/build.gradle.kts
+          sha256sum "$APK"
