@@ -104,7 +104,7 @@ class MainActivity : AppCompatActivity() {
     private val hideGestureIndicator = Runnable { gestureIndicator?.visibility = View.GONE }
     private lateinit var zoomDetector: ScaleGestureDetector
 
-    private data class LibraryEntry(val title: String, val uri: String, val category: String, val isPlaylist: Boolean = false, val logo: String = "", val language: String = "Other", val source: String = "user")
+    private data class LibraryEntry(val title: String, val uri: String, val category: String, val isPlaylist: Boolean = false, val logo: String = "", val language: String = "Other", val source: String = "user", val seriesName: String = "", val seasonName: String = "", val episodeNumber: Int = 0)
     private val libraryEntries = mutableListOf<LibraryEntry>()
     private val iptvLogoCache = object : android.util.LruCache<String, android.graphics.Bitmap>(4 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount / 1024
@@ -1149,7 +1149,7 @@ class MainActivity : AppCompatActivity() {
                 val item = array.getJSONObject(i)
                 libraryEntries.add(LibraryEntry(
                     item.optString("title"), item.optString("uri"),
-                    item.optString("category", "Movies & Videos"), item.optBoolean("playlist", false), item.optString("logo", ""), item.optString("language", "Other"), item.optString("source", "user")
+                    item.optString("category", "Movies & Videos"), item.optBoolean("playlist", false), item.optString("logo", ""), item.optString("language", "Other"), item.optString("source", "user"), item.optString("seriesName", ""), item.optString("seasonName", ""), item.optInt("episodeNumber", 0)
                 ))
             }
         } catch (_: Exception) { libraryEntries.clear() }
@@ -1302,7 +1302,7 @@ class MainActivity : AppCompatActivity() {
         val array = JSONArray()
         libraryEntries.forEach { entry ->
             array.put(JSONObject().put("title", entry.title).put("uri", entry.uri)
-                .put("category", entry.category).put("playlist", entry.isPlaylist).put("logo", entry.logo).put("language", entry.language).put("source", entry.source))
+                .put("category", entry.category).put("playlist", entry.isPlaylist).put("logo", entry.logo).put("language", entry.language).put("source", entry.source).put("seriesName", entry.seriesName).put("seasonName", entry.seasonName).put("episodeNumber", entry.episodeNumber))
         }
         libraryPrefs.edit().putString("entries", array.toString()).apply()
     }
