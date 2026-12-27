@@ -1,0 +1,246 @@
+package com.manutech.universalstreamplayer.extensions
+
+import android.content.Context
+import android.content.res.AssetManager
+import android.content.res.Resources
+import dalvik.system.PathClassLoader
+import java.io.File
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
+import java.security.MessageDigest
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.ZipFile
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.suspendCoroutine
+import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+import kotlin.jvm.functions.Function1
+import org.json.JSONObject
+
+/**
+ * Loads verified CloudStream-compatible .cs3 extensions into Ultimate Player's
+ * process. All UI and stream playback remain owned by Ultimate Player.
+ */
+object ExtensionRuntime {
+    data class ProviderSearchResult(
+        val providerName: String,
+        val title: String,
+        val url: String,
+        val posterUrl: String?,
+        val mediaType: String?
+    )
+
+    data class ResolvedStream(
+        val sourceName: String,
+        val url: String,
+        val referer: String?,
+        val quality: Int?,
+        val headers: Map<String, String>,
+        val streamType: String?
+    )
+
+    data class LoadedExtension internal constructor(
+        val internalName: String,
+        val displayName: String,
+        val version: Int,
+        val packageFile: File,
+        internal val plugin: Any,
+        internal val classLoader: ClassLoader
+    )
+
+    private val loaded = ConcurrentHashMap<String, LoadedExtension>()
+    private const val BASE_PLUGIN = "com.lagradost.cloudstream3.plugins.BasePlugin"
+    private const val API_HOLDER = "com.lagradost.cloudstream3.APIHolder"
+
+    fun load(context: Context, packageFile: File, expectedSha256: String): LoadedExtension {
+        val extensionsDir = File(context.filesDir, "extensions").canonicalFile
+        val canonicalFile = packageFile.canonicalFile
+        require(canonicalFile.parentFile == extensionsDir) {
+            "Extension package must be stored in Ultimate Player's private extensions directory."
+        }
+        require(canonicalFile.isFile && canonicalFile.length() > 0L) { "Extension package is missing or empty." }
+        verifySha256(canonicalFile, expectedSha256)
+        canonicalFile.setReadOnly()
+
+        val manifestJson = ZipFile(canonicalFile).use { zip ->
+            val entry = zip.getEntry("manifest.json")
+                ?: throw IllegalArgumentException("Extension package has no manifest.json.")
+            zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+        val manifest = JSONObject(manifestJson)
+        val displayName = manifest.optString("name").ifBlank { canonicalFile.nameWithoutExtension }
+        val className = manifest.optString("pluginClassName").trim()
+        require(className.matches(Regex("[A-Za-z_$][A-Za-z0-9_$.]*"))) {
+            "Extension manifest has an invalid pluginClassName."
+        }
+        val internalName = canonicalFile.nameWithoutExtension
+        loaded[internalName]?.let { return it }
+
+        val classLoader = PathClassLoader(canonicalFile.absolutePath, context.classLoader)
+        val pluginClass = classLoader.loadClass(className)
+        val basePluginClass = Class.forName(BASE_PLUGIN, true, context.classLoader)
+        require(basePluginClass.isAssignableFrom(pluginClass)) {
+            "The extension was built for an incompatible provider API."
+        }
+
+        val plugin = pluginClass.getDeclaredConstructor().newInstance()
+        basePluginClass.getMethod("setFilename", String::class.java).invoke(plugin, canonicalFile.absolutePath)
+
+        if (manifest.optBoolean("requiresResources", false)) {
+            val assetManager = AssetManager::class.java.getDeclaredConstructor().newInstance()
+            val addAssetPath = AssetManager::class.java.getMethod("addAssetPath", String::class.java)
+            addAssetPath.invoke(assetManager, canonicalFile.absolutePath)
+            val resources = Resources(assetManager, context.resources.displayMetrics, context.resources.configuration)
+            pluginClass.getMethod("setResources", Resources::class.java).invoke(plugin, resources)
+        }
+
+        try {
+            pluginClass.getMethod("load", Context::class.java).invoke(plugin, context)
+        } catch (error: InvocationTargetException) {
+            throw error.targetException
+        }
+
+        initializeProviderRegistry(context)
+        val loadedExtension = LoadedExtension(
+            internalName = internalName,
+            displayName = displayName,
+            version = manifest.optInt("version", 0),
+            packageFile = canonicalFile,
+            plugin = plugin,
+            classLoader = classLoader
+        )
+        loaded[internalName] = loadedExtension
+        return loadedExtension
+    }
+
+    fun loadedExtensions(): List<LoadedExtension> = loaded.values.sortedBy { it.displayName }
+
+    fun providerNames(): List<String> {
+        return providers().mapNotNull { readProperty(it, "name") as? String }.distinct().sorted()
+    }
+
+    suspend fun search(providerName: String, query: String): List<ProviderSearchResult> {
+        require(query.isNotBlank()) { "Enter a search term." }
+        val provider = findProvider(providerName)
+        val method = findSuspendMethod(provider, "search", 1)
+        val result = invokeSuspend(provider, method, arrayOf(query)) as? Iterable<*> ?: return emptyList()
+        return result.mapNotNull { item ->
+            if (item == null) return@mapNotNull null
+            val title = readProperty(item, "name") as? String ?: return@mapNotNull null
+            val url = readProperty(item, "url") as? String ?: return@mapNotNull null
+            ProviderSearchResult(
+                providerName = providerName,
+                title = title,
+                url = url,
+                posterUrl = readProperty(item, "posterUrl") as? String,
+                mediaType = readProperty(item, "type")?.toString()
+            )
+        }
+    }
+
+    suspend fun resolve(providerName: String, mediaUrl: String): List<ResolvedStream> {
+        val provider = findProvider(providerName)
+        val loadMethod = findSuspendMethod(provider, "load", 1)
+        val loadResponse = invokeSuspend(provider, loadMethod, arrayOf(mediaUrl))
+            ?: throw IllegalStateException("Provider could not load this title.")
+        val dataUrl = readProperty(loadResponse, "dataUrl") as? String
+            ?: throw IllegalStateException("Provider returned no playback data.")
+
+        val links = Collections.synchronizedList(mutableListOf<ResolvedStream>())
+        val subtitleCallback = Function1<Any?, Unit> { Unit }
+        val linkCallback = Function1<Any?, Unit> { link ->
+            if (link != null) {
+                val url = readProperty(link, "url") as? String
+                if (!url.isNullOrBlank()) {
+                    @Suppress("UNCHECKED_CAST")
+                    val headers = readProperty(link, "headers") as? Map<String, String> ?: emptyMap()
+                    links.add(
+                        ResolvedStream(
+                            sourceName = readProperty(link, "name") as? String ?: providerName,
+                            url = url,
+                            referer = readProperty(link, "referer") as? String,
+                            quality = (readProperty(link, "quality") as? Number)?.toInt(),
+                            headers = headers,
+                            streamType = readProperty(link, "type")?.toString()
+                        )
+                    )
+                }
+            }
+            Unit
+        }
+        val method = findSuspendMethod(provider, "loadLinks", 4)
+        invokeSuspend(provider, method, arrayOf(dataUrl, false, subtitleCallback, linkCallback))
+        return links.toList()
+    }
+
+    private fun initializeProviderRegistry(context: Context) {
+        val holderClass = Class.forName(API_HOLDER, true, context.classLoader)
+        val holder = holderClass.getField("INSTANCE").get(null)
+        holderClass.getMethod("initAll").invoke(holder)
+    }
+
+    private fun providers(): List<Any> {
+        val holderClass = Class.forName(API_HOLDER)
+        val holder = holderClass.getField("INSTANCE").get(null)
+        val value = holderClass.getMethod("getAllProviders").invoke(holder) as? Iterable<*>
+        return value?.filterNotNull() ?: emptyList()
+    }
+
+    private fun findProvider(name: String): Any {
+        return providers().firstOrNull { readProperty(it, "name") == name }
+            ?: throw IllegalArgumentException("Provider '$name' is not loaded.")
+    }
+
+    private fun findSuspendMethod(target: Any, name: String, argumentCount: Int): Method {
+        return target.javaClass.methods.firstOrNull { method ->
+            method.name == name &&
+                method.parameterCount == argumentCount + 1 &&
+                Continuation::class.java.isAssignableFrom(method.parameterTypes.last())
+        } ?: throw NoSuchMethodException("Provider API method $name/$argumentCount is unavailable.")
+    }
+
+    private suspend fun invokeSuspend(target: Any, method: Method, arguments: Array<Any?>): Any? {
+        return suspendCoroutine { continuation: Continuation<Any?> ->
+            try {
+                val result = method.invoke(target, *(arguments + continuation))
+                if (result !== COROUTINE_SUSPENDED) continuation.resume(result)
+            } catch (error: InvocationTargetException) {
+                continuation.resumeWithException(error.targetException)
+            } catch (error: Throwable) {
+                continuation.resumeWithException(error)
+            }
+        }
+    }
+
+    private fun readProperty(target: Any, name: String): Any? {
+        val suffix = name.replaceFirstChar { it.uppercase() }
+        val getter = target.javaClass.methods.firstOrNull {
+            it.parameterCount == 0 && (it.name == "get$suffix" || it.name == "is$suffix")
+        }
+        if (getter != null) return getter.invoke(target)
+        return runCatching {
+            target.javaClass.getField(name).get(target)
+        }.getOrNull()
+    }
+
+    private fun verifySha256(file: File, expectedValue: String) {
+        val expected = expectedValue.trim()
+            .removePrefix("sha256-")
+            .removePrefix("sha256:")
+            .lowercase()
+        require(expected.matches(Regex("[0-9a-f]{64}"))) { "A valid SHA-256 hash is required before loading an extension." }
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        require(actual.equals(expected, ignoreCase = true)) { "Extension package changed after download; refusing to load it." }
+    }
+}
