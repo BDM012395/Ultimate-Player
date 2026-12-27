@@ -675,6 +675,10 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
         val poster = EditText(this).apply { hint = "Poster image URL (optional — paste image URL if auto-detect cannot find one)"; setText(editing?.second?.optString("posterUrl") ?: "") }
+        val category = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
+        }
+        category.setSelection(when (editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 })
         val description = EditText(this).apply {
             hint = "Description / synopsis (optional)"
             setText(editing?.second?.optString("description") ?: "")
@@ -780,10 +784,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        val category = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
-        }
-        category.setSelection(when (editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 })
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(4))
