@@ -320,6 +320,11 @@ class ExtensionsActivity : Activity() {
                         AlertDialog.Builder(this)
                             .setTitle("Choose stream")
                             .setItems(labels) { _, index -> playStream(title, streams[index]) }
+                            .setNeutralButton("Copy all stream URLs") { _, _ ->
+                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Resolved stream URLs", streams.joinToString("\\n") { it.url }))
+                                message("Copied", "${streams.size} stream URL(s) copied.")
+                            }
                             .show()
                     }
                 }.onFailure { message("Source resolution failed", it.message ?: it.javaClass.simpleName) }
