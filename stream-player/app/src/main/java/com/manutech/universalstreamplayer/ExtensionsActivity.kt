@@ -290,7 +290,7 @@ class ExtensionsActivity : Activity() {
                 result.onSuccess { items ->
                     items.forEach { item ->
                         searchSection.addView(actionButton(item.title, item.mediaType) {
-                            resolveAndPlay(item.providerName, item.url, item.title)
+                            resolveAndPlay(item.providerName, item.url, item.title, item.mediaType)
                         })
                     }
                     if (items.isEmpty()) searchSection.addView(label("No results found.", 13, 0xFFB8C0CC.toInt()))
@@ -305,7 +305,7 @@ class ExtensionsActivity : Activity() {
         }
     }
 
-    private fun resolveAndPlay(provider: String, url: String, title: String) {
+    private fun resolveAndPlay(provider: String, url: String, title: String, mediaType: String?) {
         message("Finding streams", "Resolving sources for $title…")
         worker.execute {
             runSuspend({ ExtensionRuntime.resolve(provider, url) }) { result ->
@@ -320,6 +320,7 @@ class ExtensionsActivity : Activity() {
                         AlertDialog.Builder(this)
                             .setTitle("Choose stream")
                             .setItems(labels) { _, index -> playStream(title, streams[index]) }
+                            .setPositiveButton("Add first stream to Admin Catalog") { _, _ -> addStreamToCatalog(title, streams.first(), mediaType) }
                             .setNeutralButton("Copy all stream URLs") { _, _ ->
                                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Resolved stream URLs", streams.joinToString("\\n") { it.url }))
@@ -330,6 +331,53 @@ class ExtensionsActivity : Activity() {
                 }.onFailure { message("Source resolution failed", it.message ?: it.javaClass.simpleName) }
             }
         }
+    }
+
+    private fun addStreamToCatalog(title: String, stream: ExtensionRuntime.ResolvedStream, mediaType: String?) {
+        val headers = JSONObject()
+        stream.headers.forEach { (key, value) -> headers.put(key, value) }
+        stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
+
+        val drm = JSONObject()
+        stream.drmUuid?.let { drm.put("uuid", it) }
+        stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
+        stream.drmKid?.let { drm.put("kid", it) }
+        stream.drmKey?.let { drm.put("key", it) }
+        stream.drmKeyType?.let { drm.put("kty", it) }
+        val keyParameters = JSONObject()
+        stream.drmKeyRequestParameters.forEach { (key, value) -> keyParameters.put(key, value) }
+        if (keyParameters.length() > 0) drm.put("keyRequestParameters", keyParameters)
+        if (stream.drmUuid != null && headers.length() > 0) drm.put("licenseRequestHeaders", headers)
+
+        val mime = when (stream.streamType?.uppercase()) {
+            "M3U8" -> "application/x-mpegURL"
+            "DASH" -> "application/dash+xml"
+            else -> ""
+        }
+        val packagePayload = JSONObject()
+            .put("url", stream.url)
+            .put("headers", headers)
+            .put("mimeType", mime)
+            .put("drm", drm)
+        val category = when {
+            mediaType?.contains("LIVE", true) == true -> "videos"
+            mediaType?.contains("SERIES", true) == true || mediaType?.contains("TV", true) == true -> "series"
+            else -> "movies"
+        }
+        val prefill = JSONObject()
+            .put("title", title)
+            .put("streamUrl", stream.url)
+            .put("mimeType", mime)
+            .put("headers", headers)
+            .put("drm", drm)
+            .put("package", "NOVA_PLAYBACK_V1:" + packagePayload.toString())
+            .put("category", category)
+
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            action = "com.manutech.universalstreamplayer.ADD_TO_CATALOG"
+            putExtra("admin_catalog_prefill", prefill.toString())
+        })
+        finish()
     }
 
     private fun playStream(title: String, stream: ExtensionRuntime.ResolvedStream) {
