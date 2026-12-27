@@ -38,7 +38,13 @@ object ExtensionRuntime {
         val referer: String?,
         val quality: Int?,
         val headers: Map<String, String>,
-        val streamType: String?
+        val streamType: String?,
+        val drmUuid: String?,
+        val drmLicenseUrl: String?,
+        val drmKid: String?,
+        val drmKey: String?,
+        val drmKeyType: String?,
+        val drmKeyRequestParameters: Map<String, String>
     )
 
     data class LoadedExtension internal constructor(
@@ -185,7 +191,16 @@ object ExtensionRuntime {
                             referer = readProperty(link, "referer") as? String,
                             quality = (readProperty(link, "quality") as? Number)?.toInt(),
                             headers = headers,
-                            streamType = readProperty(link, "type")?.toString()
+                            streamType = readProperty(link, "type")?.toString(),
+                            drmUuid = readProperty(link, "uuid")?.toString(),
+                            drmLicenseUrl = readProperty(link, "licenseUrl") as? String,
+                            drmKid = readProperty(link, "kid") as? String,
+                            drmKey = readProperty(link, "key") as? String,
+                            drmKeyType = readProperty(link, "kty") as? String,
+                            drmKeyRequestParameters = (readProperty(link, "keyRequestParameters") as? Map<*, *>)
+                                ?.mapNotNull { (key, value) ->
+                                    if (key is String && value is String) key to value else null
+                                }?.toMap() ?: emptyMap()
                         )
                     )
                 }
