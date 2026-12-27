@@ -667,6 +667,69 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun adminSourceRequest(endpoint: String, key: String, source: String, content: String? = null): JSONObject {
+        require(source in setOf("sports", "iptv", "extra-iptv")) { "Unsupported GitHub catalog source." }
+        val base = endpoint.substringBefore("/v1/admin/catalog").trimEnd('/')
+        require(base.startsWith("https://")) { "Admin API must use HTTPS." }
+        val connection = (URL("$base/v1/admin/source/$source").openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            requestMethod = if (content == null) "GET" else "PUT"
+            connectTimeout = 15000
+            readTimeout = 25000
+            setRequestProperty("Authorization", "Bearer $key")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Cache-Control", "no-store")
+            if (content != null) { doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8") }
+        }
+        try {
+            if (content != null) connection.outputStream.use {
+                it.write(JSONObject().put("content", content).toString().toByteArray(Charsets.UTF_8))
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val result = if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            if (code !in 200..299) throw java.io.IOException(result.optString("error").ifBlank { "GitHub catalog API HTTP $code" })
+            return result
+        } finally { connection.disconnect() }
+    }
+
+    private fun publishGitHubLink(category: String, title: String, url: String) {
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) {
+            Toast.makeText(this, "GitHub Publish के लिए पहले Admin Catalog में लॉगिन करें।", Toast.LENGTH_LONG).show()
+            showCatalogAdmin()
+            return
+        }
+        Thread {
+            try {
+                val source = if (category == "Live Sports") "sports" else "iptv"
+                val current = adminSourceRequest(endpoint, key, source)
+                val old = current.optString("content")
+                val updated = if (source == "sports") {
+                    val root = JSONObject(old)
+                    val items = root.optJSONArray("items") ?: JSONArray()
+                    val duplicate = (0 until items.length()).any { i -> items.optJSONObject(i)?.optString("url") == url }
+                    if (!duplicate) items.put(JSONObject().put("title", title).put("url", url).put("category", "Live Sports"))
+                    root.put("version", root.optInt("version", 1) + 1).put("items", items).toString(2)
+                } else {
+                    if (old.contains(url)) old else old.trimEnd() + "\n#EXTINF:-1," + title.replace("\n", " ") + "\n" + url + "\n"
+                }
+                if (updated == old) throw IllegalStateException("यह लिंक पहले से GitHub कैटलॉग में मौजूद है।")
+                val saved = adminSourceRequest(endpoint, key, source, updated)
+                runOnUiThread {
+                    Toast.makeText(this, "GitHub पर प्रकाशित: " + saved.optString("path"), Toast.LENGTH_LONG).show()
+                    if (category == "Live Sports") refreshOnlineLiveSports(force = true)
+                    else refreshOnlineIptvPlaylist(force = true)
+                }
+            } catch (e: Exception) {
+                runOnUiThread { AlertDialog.Builder(this).setTitle("GitHub Publish असफल").setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() }
+            }
+        }.start()
+    }
+
     private fun privatePlaybackAdminRequest(endpoint: String, key: String, id: String, payload: JSONObject) {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,120}"))) { "Invalid playback configuration ID." }
         val base = endpoint.substringBefore("/v1/admin/catalog").trimEnd('/')
@@ -1633,6 +1696,13 @@ class MainActivity : AppCompatActivity() {
         val category = Spinner(this)
         val categories = listOf("Live Sports", "Movies", "Series", "IPTV")
         category.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, categories)
+        val destination = Spinner(this)
+        val destinations = listOf("इस डिवाइस में सेव करें", "GitHub ऑनलाइन कैटलॉग में Publish करें", "Cloudflare Admin Catalog में Publish करें")
+        destination.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, destinations)
+        val destinationHint = TextView(this).apply {
+            text = "GitHub: Live Sports → sports.json, IPTV → iptv.m3u. Movies/Series के लिए Cloudflare Admin Catalog चुनें।"
+            textSize = 12f; setTextColor(0xFFD9C6E8.toInt()); setPadding(0, dp(4), 0, dp(4))
+        }
         val seriesInput = EditText(this).apply { hint = "Series का नाम"; setSingleLine(true) }
         val seasonInput = EditText(this).apply { hint = "Season (जैसे Season 1)"; setSingleLine(true) }
         val episodeInput = EditText(this).apply { hint = "Episode नंबर"; inputType = InputType.TYPE_CLASS_NUMBER; setSingleLine(true) }
@@ -1651,6 +1721,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f; setTextColor(0xFFD9C6E8.toInt()); setPadding(0, dp(6), 0, dp(6))
         }
         box.addView(linkInput); box.addView(detectButton); box.addView(titleInput); box.addView(category)
+        box.addView(destination); box.addView(destinationHint)
         box.addView(seriesInput); box.addView(seasonInput); box.addView(episodeInput); box.addView(previewStatus)
         updateSeriesFields()
         detectButton.setOnClickListener {
@@ -1707,8 +1778,28 @@ class MainActivity : AppCompatActivity() {
                             episodeInput.error = "Episode नंबर डालें"
                             return@setOnClickListener
                         }
-                        addLibraryEntry(LibraryEntry(title, link, selectedCategory, isPlaylist, titleInput.tag as? String ?: "", "Other", "user", seriesName, seasonName, episodeNumber))
-                        dialog.dismiss()
+                        when (destination.selectedItemPosition) {
+                            1 -> {
+                                if (selectedCategory !in listOf("Live Sports", "IPTV")) {
+                                    Toast.makeText(this, "GitHub sports.json और IPTV playlist के लिए है। Movies/Series हेतु Cloudflare चुनें।", Toast.LENGTH_LONG).show()
+                                    return@setOnClickListener
+                                }
+                                if (isPackage) { linkInput.error = "GitHub public playlists में NOVA package नहीं भेजा जा सकता।"; return@setOnClickListener }
+                                dialog.dismiss()
+                                publishGitHubLink(selectedCategory, title, parsed.manifestUrl)
+                            }
+                            2 -> {
+                                dialog.dismiss()
+                                val prefill = JSONObject().put("title", title).put("streamUrl", parsed.manifestUrl)
+                                    .put("category", when (selectedCategory) { "Movies" -> "movies"; "Series" -> "series"; else -> "videos" })
+                                    .put("posterUrl", titleInput.tag as? String ?: "")
+                                showCatalogAdmin(prefill)
+                            }
+                            else -> {
+                                addLibraryEntry(LibraryEntry(title, link, selectedCategory, isPlaylist, titleInput.tag as? String ?: "", "Other", "user", seriesName, seasonName, episodeNumber))
+                                dialog.dismiss()
+                            }
+                        }
                     }
                 }
                 dialog.show()
