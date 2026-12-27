@@ -437,10 +437,10 @@ class ExtensionsActivity : Activity() {
             .put("headers", headers)
         if (safeDrm.length() > 0) playbackPackage.put("drm", safeDrm)
 
+        val normalizedMediaType = mediaType?.substringAfterLast('.')?.lowercase().orEmpty()
         val category = when {
-            mediaType?.contains("live", true) == true -> "videos"
-            mediaType?.contains("series", true) == true ||
-                mediaType?.contains("tv", true) == true -> "series"
+            normalizedMediaType.contains("live") -> "videos"
+            normalizedMediaType.contains("series") || normalizedMediaType == "tv" -> "series"
             else -> "movies"
         }
         val prefill = JSONObject()
