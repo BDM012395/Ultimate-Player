@@ -2227,7 +2227,7 @@ class MainActivity : AppCompatActivity() {
                                     results.visibility = View.GONE
                                     searchBox.clearFocus()
                                     try {
-                                        if (entry.category.startsWith("IPTV: ")) setPlayerOnlyVisible(true)
+                                        setPlayerOnlyVisible(true)
                                         play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
                                     } catch (e: Exception) {
                                         Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show()
@@ -3776,6 +3776,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun ensurePlayerAttachedToHome() {
+        if (rootScroll.parent == null) {
+            val scrollParent = rootFrame
+            (rootScroll.parent as? android.view.ViewGroup)?.removeView(rootScroll)
+            scrollParent.addView(rootScroll, android.view.ViewGroup.LayoutParams(-1, -1))
+        }
+        val currentParent = playerContainer.parent as? android.view.ViewGroup
+        if (currentParent !== rootContent) {
+            currentParent?.removeView(playerContainer)
+            val insertIndex = 1.coerceAtMost(rootContent.childCount)
+            rootContent.addView(
+                playerContainer,
+                insertIndex,
+                LinearLayout.LayoutParams(-1, (230 * resources.displayMetrics.density).toInt())
+            )
+        }
+        manualActionBar?.let { bar ->
+            val barParent = bar.parent as? android.view.ViewGroup
+            if (barParent !== rootContent) {
+                barParent?.removeView(bar)
+                rootContent.addView(bar, (2).coerceAtMost(rootContent.childCount))
+            }
+        }
+        rootFrame.visibility = View.VISIBLE
+        rootContent.visibility = View.VISIBLE
+        rootScroll.visibility = View.VISIBLE
+    }
+
     private fun play(
         uri: Uri,
         mimeOverride: String?,
@@ -3794,6 +3822,8 @@ class MainActivity : AppCompatActivity() {
         }
         currentPlaybackUri = uri
         currentPlaybackHeaders = requestHeaders.toMap()
+        ensurePlayerAttachedToHome()
+        setPlayerOnlyVisible(true)
         playerContainer.visibility = View.VISIBLE
         manualActionBar?.visibility = View.VISIBLE
         findViewById<View?>(R.id.player_empty_state)?.visibility = View.GONE
