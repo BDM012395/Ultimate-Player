@@ -75,6 +75,10 @@ class ExtensionsActivity : Activity() {
             saveRepositories()
         }
 
+        intent.getStringExtra("repository_url")?.takeIf { it.isNotBlank() }?.let { url ->
+            confirmDirectRepositoryInstall(url)
+        }
+
         setBusy("Loading installed providers…")
         worker.execute {
             val loaded = ExtensionRuntime.loadInstalled(this)
@@ -166,6 +170,33 @@ class ExtensionsActivity : Activity() {
                         mainHandler.post { refreshRepositories() }
                     } catch (error: Throwable) {
                         mainHandler.post { message("Repository not added", error.message ?: "Invalid repository.") }
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun confirmDirectRepositoryInstall(url: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Add CloudStream repository?")
+            .setMessage("Ultimate Player received this repository link:\\n\\n$url\\n\\nAdd it to the Admin Panel?")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Add") { _, _ ->
+                setBusy("Checking repository…")
+                worker.execute {
+                    try {
+                        val repository = ExtensionRepositoryClient.loadRepository(url)
+                        repositoryUrls.add(repository.url)
+                        saveRepositories()
+                        mainHandler.post {
+                            message("Repository added", "${repository.name} is now available in Ultimate Player Admin.")
+                            refreshRepositories()
+                        }
+                    } catch (error: Throwable) {
+                        mainHandler.post {
+                            message("Repository not added", error.message ?: "Invalid repository.")
+                            refreshRepositories()
+                        }
                     }
                 }
             }

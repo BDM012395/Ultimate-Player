@@ -357,6 +357,28 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIncomingVideoIntent(incoming: android.content.Intent?) {
         if (incoming == null) return
+        val repositoryUri = incoming.data
+        if (repositoryUri?.scheme.equals("cloudstreamrepo", ignoreCase = true)) {
+            val host = repositoryUri.encodedAuthority.orEmpty()
+            val path = repositoryUri.encodedPath.orEmpty()
+            if (host.isBlank() || !path.endsWith(".json", ignoreCase = true)) {
+                AlertDialog.Builder(this)
+                    .setTitle("Invalid repository link")
+                    .setMessage("This CloudStream link does not contain a valid repository manifest URL.")
+                    .setPositiveButton("OK", null)
+                    .show()
+                return
+            }
+            val repositoryUrl = Uri.Builder()
+                .scheme("https")
+                .encodedAuthority(host)
+                .encodedPath(path)
+                .encodedQuery(repositoryUri.encodedQuery)
+                .build()
+                .toString()
+            startActivity(Intent(this, ExtensionsActivity::class.java).putExtra("repository_url", repositoryUrl))
+            return
+        }
         if (incoming.action == "com.manutech.universalstreamplayer.ADD_TO_CATALOG") {
             val prefill = runCatching { JSONObject(incoming.getStringExtra("admin_catalog_prefill") ?: "{}") }.getOrElse {
                 AlertDialog.Builder(this).setTitle("Catalog handoff failed").setMessage(it.message ?: "Invalid catalog data.").setPositiveButton("OK", null).show()
