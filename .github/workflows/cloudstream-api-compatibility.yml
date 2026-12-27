@@ -36,7 +36,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Configure Android SDK 37
+      - name: Configure Android SDK 36
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
@@ -53,9 +53,9 @@ jobs:
           sed -i 's/compileSdk = "37"/compileSdk = "36"/' gradle/libs.versions.toml
           grep -E '^(compileSdk|targetSdk) =' gradle/libs.versions.toml
 
-      - name: Build and publish CloudStream API library locally
+      - name: Compile and publish CloudStream API library locally
         working-directory: cloudstream-upstream
-        run: ./gradlew --no-daemon :library:build :library:publishToMavenLocal
+        run: ./gradlew --no-daemon :library:assemble :library:publishToMavenLocal
 
       - name: Report published API coordinates
         run: |
