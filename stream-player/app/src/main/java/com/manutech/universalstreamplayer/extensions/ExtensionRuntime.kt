@@ -238,7 +238,7 @@ object ExtensionRuntime {
                                 ?.mapNotNull { (key, value) ->
                                     if (key is String && value is String) key to value else null
                                 }?.toMap() ?: emptyMap(),
-                            subtitles = subtitles.toList()
+                            subtitles = emptyList()
                         )
                     )
                 }
@@ -247,7 +247,8 @@ object ExtensionRuntime {
         }
         val method = findSuspendMethod(provider, "loadLinks", 4)
         invokeSuspend(provider, method, arrayOf(dataUrl, false, subtitleCallback, linkCallback))
-        return links.toList()
+        val resolvedSubtitles = subtitles.toList()
+        return links.map { it.copy(subtitles = resolvedSubtitles) }
     }
 
     private fun initializeProviderRegistry(context: Context) {
