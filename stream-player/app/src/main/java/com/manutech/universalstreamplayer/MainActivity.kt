@@ -1370,13 +1370,28 @@ class MainActivity : AppCompatActivity() {
         val detectButton = Button(this).apply { text = "लिंक से जानकारी पहचानें"; isAllCaps = false }
         val titleInput = EditText(this).apply { hint = "नाम अपने-आप आएगा (बदल भी सकते हैं)"; setSingleLine(true) }
         val category = Spinner(this)
-        val categories = listOf("Live Sports", "Videos", "IPTV")
+        val categories = listOf("Live Sports", "Movies", "Series", "IPTV")
         category.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, categories)
+        val seriesInput = EditText(this).apply { hint = "Series का नाम"; setSingleLine(true) }
+        val seasonInput = EditText(this).apply { hint = "Season (जैसे Season 1)"; setSingleLine(true) }
+        val episodeInput = EditText(this).apply { hint = "Episode नंबर"; inputType = InputType.TYPE_CLASS_NUMBER; setSingleLine(true) }
+        fun updateSeriesFields() {
+            val visible = categories.getOrNull(category.selectedItemPosition) == "Series"
+            seriesInput.visibility = if (visible) View.VISIBLE else View.GONE
+            seasonInput.visibility = if (visible) View.VISIBLE else View.GONE
+            episodeInput.visibility = if (visible) View.VISIBLE else View.GONE
+        }
+        category.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { updateSeriesFields() }
+        }
         val previewStatus = TextView(this).apply {
             text = "लिंक डालकर Auto Detect दबाएँ। उपलब्ध नाम, इमेज और कैटेगरी अपने-आप भरेंगे।"
             textSize = 12f; setTextColor(0xFFD9C6E8.toInt()); setPadding(0, dp(6), 0, dp(6))
         }
-        box.addView(linkInput); box.addView(detectButton); box.addView(titleInput); box.addView(category); box.addView(previewStatus)
+        box.addView(linkInput); box.addView(detectButton); box.addView(titleInput); box.addView(category)
+        box.addView(seriesInput); box.addView(seasonInput); box.addView(episodeInput); box.addView(previewStatus)
+        updateSeriesFields()
         detectButton.setOnClickListener {
             val raw = linkInput.text.toString().trim()
             if (!raw.startsWith("http://", true) && !raw.startsWith("https://", true)) {
@@ -1423,7 +1438,15 @@ class MainActivity : AppCompatActivity() {
                         val isPackage = link.startsWith("NOVA_PLAYBACK_V1:")
                         val isPlaylist = !isPackage && (parsed.manifestUrl.substringBefore('?').endsWith(".m3u", true) ||
                             parsed.manifestUrl.substringBefore('?').endsWith(".m3u8", true))
-                        addLibraryEntry(LibraryEntry(title, link, categories[category.selectedItemPosition], isPlaylist, titleInput.tag as? String ?: ""))
+                        val selectedCategory = categories[category.selectedItemPosition]
+                        val seriesName = if (selectedCategory == "Series") seriesInput.text.toString().trim().ifBlank { title } else ""
+                        val seasonName = if (selectedCategory == "Series") seasonInput.text.toString().trim().ifBlank { "Season 1" } else ""
+                        val episodeNumber = if (selectedCategory == "Series") episodeInput.text.toString().trim().toIntOrNull() ?: 0 else 0
+                        if (selectedCategory == "Series" && episodeNumber <= 0) {
+                            episodeInput.error = "Episode नंबर डालें"
+                            return@setOnClickListener
+                        }
+                        addLibraryEntry(LibraryEntry(title, link, selectedCategory, isPlaylist, titleInput.tag as? String ?: "", "Other", "user", seriesName, seasonName, episodeNumber))
                         dialog.dismiss()
                     }
                 }
