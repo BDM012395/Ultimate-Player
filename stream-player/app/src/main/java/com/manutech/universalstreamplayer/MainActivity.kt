@@ -1035,22 +1035,52 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showBrandSplash() {
-        val splash = LinearLayout(this).apply {
+        // Full-bleed Radha-Krishna artwork is the app's opening brand identity.
+        val splash = FrameLayout(this).apply { isClickable = true }
+        splash.addView(ImageView(this).apply {
+            setImageResource(R.drawable.rk_background)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Radha Krishna"
+        }, FrameLayout.LayoutParams(-1, -1))
+        splash.addView(View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x33200B35, 0xB3000715.toInt(), 0xD9000715.toInt())
+            )
+        }, FrameLayout.LayoutParams(-1, -1))
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER
-            setPadding(32, 32, 32, 32)
-            setBackgroundColor(android.graphics.Color.rgb(5, 13, 37))
-            isClickable = true
+            setPadding(dpSplash(24), dpSplash(28), dpSplash(24), dpSplash(28))
         }
-        splash.addView(ImageView(this).apply { setImageResource(R.drawable.nova_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dpSplash(148), dpSplash(148)))
-        splash.addView(TextView(this).apply { text = "ULTIMATE PLAYER ADMIN"; textSize = 25f; letterSpacing = 0.10f; gravity = android.view.Gravity.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(-1); setPadding(0, dpSplash(22), 0, dpSplash(10)) })
-        val made = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER }
-        made.addView(TextView(this).apply { text = "MADE WITH "; textSize = 13f; setTextColor(0xFFE7EDF9.toInt()) })
-        made.addView(TextView(this).apply { text = "♥"; textSize = 19f; setTextColor(0xFFFF304F.toInt()) })
-        made.addView(TextView(this).apply { text = " IN INDIA"; textSize = 13f; setTextColor(0xFFE7EDF9.toInt()) })
-        splash.addView(made)
+        content.addView(ImageView(this).apply {
+            setImageResource(R.drawable.rk_icon)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Radha Krishna"
+        }, LinearLayout.LayoutParams(dpSplash(112), dpSplash(112)))
+        content.addView(TextView(this).apply {
+            text = "ULTIMATE PLAYER"
+            textSize = 27f
+            letterSpacing = 0.09f
+            gravity = android.view.Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(android.graphics.Color.WHITE)
+            setShadowLayer(dpSplash(8).toFloat(), 0f, dpSplash(2).toFloat(), 0xCC000000.toInt())
+            setPadding(0, dpSplash(20), 0, dpSplash(8))
+        })
+        content.addView(TextView(this).apply {
+            text = "राधे राधे"
+            textSize = 17f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFFFFD98A.toInt())
+            letterSpacing = 0.12f
+        })
+        splash.addView(content, FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER))
         rootFrame.addView(splash, FrameLayout.LayoutParams(-1, -1))
-        splash.postDelayed({ splash.animate().alpha(0f).setDuration(450).withEndAction { (splash.parent as? android.view.ViewGroup)?.removeView(splash) }.start() }, 1900)
+        splash.postDelayed({
+            splash.animate().alpha(0f).setDuration(450)
+                .withEndAction { (splash.parent as? android.view.ViewGroup)?.removeView(splash) }.start()
+        }, 2100)
     }
     private fun dpSplash(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun installGestureIndicator() {
