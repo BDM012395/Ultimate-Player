@@ -602,13 +602,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLocalCatalogItems() {
-        if (libraryEntries.isEmpty()) {
+        val entries = libraryEntries.filter { it.source == "user" }
+        if (entries.isEmpty()) {
             AlertDialog.Builder(this).setTitle("Local Device Links")
-                .setMessage("इस डिवाइस पर कोई local link सेव नहीं है।")
+                .setMessage("इस डिवाइस पर कोई local link सेव नहीं है। Online GitHub और Cloudflare items अपने-अपने source में मैनेज होते हैं।")
                 .setPositiveButton("OK", null).show()
             return
         }
-        val entries = libraryEntries.toList()
         val labels = entries.map { "${it.title}  •  ${it.category}\nLOCAL DEVICE" }.toTypedArray()
         AlertDialog.Builder(this).setTitle("LOCAL DEVICE — केवल इसी फोन पर")
             .setItems(labels) { _, index -> showLocalCatalogItemActions(entries[index]) }
