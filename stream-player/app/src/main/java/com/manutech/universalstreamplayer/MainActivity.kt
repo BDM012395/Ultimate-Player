@@ -4689,13 +4689,22 @@ class MainActivity : AppCompatActivity() {
         isExternalPlayerOnly = visible
         for (index in 0 until rootContent.childCount) {
             val child = rootContent.getChildAt(index)
-            // Keep playback diagnostics visible in player-only mode. Hiding this view
-            // made catalog playback appear to have a permanently blank Status field.
-            child.visibility = if (visible || child.id == R.id.player_container || child.id == R.id.status_text || child === manualActionBar) View.VISIBLE else View.GONE
+            // During playback keep only the app header, search field, player and status.
+            // Hide the entire result dropdown and the remaining home library sections.
+            val keepVisible = child.id == R.id.player_container ||
+                child.id == R.id.status_text ||
+                child.id == R.id.home_search_box ||
+                child.id == R.id.header_title ||
+                child === manualActionBar ||
+                (index == 0 && child is LinearLayout)
+            child.visibility = if (!visible || keepVisible) View.VISIBLE else View.GONE
         }
+        rootFrame.visibility = View.VISIBLE
+        rootScroll.visibility = View.VISIBLE
+        rootContent.visibility = View.VISIBLE
         if (!visible) {
-            rootScroll.visibility = View.VISIBLE
-            playerContainer.visibility = View.VISIBLE
+            playerContainer.visibility = View.GONE
+            manualActionBar?.visibility = View.GONE
         }
     }
 
