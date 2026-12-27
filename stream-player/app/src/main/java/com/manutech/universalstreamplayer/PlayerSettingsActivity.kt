@@ -27,8 +27,8 @@ class PlayerSettingsActivity : AppCompatActivity() {
 
     private fun shell(title: String, subtitle: String? = null) {
         pageTitle = title
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF0B1423.toInt()) }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(16)) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.rk_background) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(16)); background = android.graphics.drawable.ColorDrawable(0x660B1423) }
         header.addView(text("‹   Settings", 15f, 0xFF54D69B.toInt()).apply {
             setPadding(0, 0, 0, dp(16)); isClickable = true
             setOnClickListener { if (title == "Settings") finish() else showHome() }
@@ -44,7 +44,7 @@ class PlayerSettingsActivity : AppCompatActivity() {
     private fun row(title: String, detail: String, action: () -> Unit = {}) {
         val item = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(15), dp(16), dp(15))
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(0xFF172438.toInt()); cornerRadius = dp(13).toFloat() }
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(0xCC172438.toInt()); cornerRadius = dp(13).toFloat(); setStroke(dp(1), 0x44D6A84B) }
             isClickable = true; isFocusable = true; setOnClickListener { action() }
         }
         item.addView(text(title, 16f))
