@@ -20,7 +20,7 @@ Implementation details and current acceptance-test requirements are documented i
 
 ## Licensing
 
-The combined provider-runtime project is distributed under **GNU GPL-3.0-or-later**. See [LICENSE](LICENSE) and [licenses/CLOUDSTREAM-GPL-3.0.txt](licenses/CLOUDSTREAM-GPL-3.0.txt). The exact upstream source commit is pinned in the submodule. Preserve upstream notices and provide the corresponding source when distributing covered builds.
+The combined provider-runtime project is distributed under **GNU GPL-3.0**. See [LICENSE](LICENSE) and [licenses/CLOUDSTREAM-GPL-3.0.txt](licenses/CLOUDSTREAM-GPL-3.0.txt). The exact upstream source commit is pinned in the submodule. Preserve upstream notices and provide the corresponding source when distributing covered builds.
 
 ## Build and release safeguards
 
