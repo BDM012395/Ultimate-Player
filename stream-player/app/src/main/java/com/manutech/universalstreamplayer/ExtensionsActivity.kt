@@ -85,10 +85,26 @@ class ExtensionsActivity : AppCompatActivity() {
 
         setBusy("Loading installed providers…")
         worker.execute {
-            val loaded = ExtensionRuntime.loadInstalled(this)
+            val loadResult = runCatching { ExtensionRuntime.loadInstalled(applicationContext) }
             mainHandler.post {
-                showLoadedProviders(loaded.map { it.displayName })
-                refreshRepositories()
+                if (isFinishing || isDestroyed) return@post
+                val loaded = loadResult.getOrElse { error ->
+                    android.util.Log.e("UltimateExtensions", "Installed provider loading failed", error)
+                    providerSection.removeViews(1, (providerSection.childCount - 1).coerceAtLeast(0))
+                    providerSection.addView(label(
+                        "Some installed providers could not be loaded. The Extensions screen is still available; check the provider files or install status.",
+                        13, 0xFFFFB6B6.toInt()
+                    ))
+                    emptyList()
+                }
+                if (loadResult.isSuccess) {
+                    showLoadedProviders(loaded.map { it.displayName })
+                }
+                runCatching { refreshRepositories() }.onFailure { error ->
+                    android.util.Log.e("UltimateExtensions", "Repository screen refresh failed", error)
+                    extensionSection.removeAllViews()
+                    extensionSection.addView(label("Repository list could not be refreshed. Tap Refresh repositories to try again.", 13, 0xFFFFB6B6.toInt()))
+                }
             }
         }
     }
