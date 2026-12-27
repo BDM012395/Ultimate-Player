@@ -271,6 +271,14 @@ class MainActivity : AppCompatActivity() {
         checkOnlineCatalogUpdates()
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 73016) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) showLocalFiles()
+            else Toast.makeText(this, "लोकल वीडियो दिखाने के लिए वीडियो अनुमति जरूरी है।", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -2248,6 +2256,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLocalFiles() {
+        val permission = if (Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_VIDEO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(permission), 73016)
+            return
+        }
         val videos = queryLocalVideos()
         val categories = listOf("All videos", "Downloaded", "Movies", "Camera", "Other videos")
         val counts = videos.groupingBy { it.category }.eachCount()
