@@ -2184,6 +2184,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun installHomeSearch() {
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val searchBox = findViewById<EditText>(R.id.home_search_box)
         val results = findViewById<LinearLayout>(R.id.home_search_results)
         val handler = android.os.Handler(mainLooper)
