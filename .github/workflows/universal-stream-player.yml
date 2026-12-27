@@ -61,19 +61,19 @@ jobs:
             echo "Signing secrets missing; refusing to publish an APK that cannot update prior installs."
           fi
 
-      - name: Build debug APK
+      - name: Build release APK
         working-directory: stream-player
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleRelease
 
       - name: Verify APK
         run: |
           set -euo pipefail
-          APK="stream-player/app/build/outputs/apk/debug/app-debug.apk"
+          APK="stream-player/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           ls -lh "$APK"
           sha256sum "$APK"
 
-      - name: Sign APK with stable certificate
+      - name: Verify stable release certificate
         env:
           NOVA_KEYSTORE_PATH: ${{ env.NOVA_KEYSTORE_PATH }}
           NOVA_KEYSTORE_PASSWORD: ${{ env.NOVA_KEYSTORE_PASSWORD }}
@@ -81,7 +81,7 @@ jobs:
           NOVA_KEY_PASSWORD: ${{ env.NOVA_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          APK="stream-player/app/build/outputs/apk/debug/app-debug.apk"
+          APK="stream-player/app/build/outputs/apk/release/app-release.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           if [[ -n "${NOVA_KEYSTORE_PATH:-}" && -n "${NOVA_KEYSTORE_PASSWORD:-}" && -n "${NOVA_KEY_ALIAS:-}" && -n "${NOVA_KEY_PASSWORD:-}" ]]; then
             "$APKSIGNER" sign --ks "$NOVA_KEYSTORE_PATH" --ks-key-alias "$NOVA_KEY_ALIAS" --ks-pass "pass:$NOVA_KEYSTORE_PASSWORD" --key-pass "pass:$NOVA_KEY_PASSWORD" --out "$RUNNER_TEMP/Universal-Player-signed.apk" "$APK"
@@ -140,7 +140,7 @@ jobs:
           fi
 
       - name: Prepare release APK
-        run: cp stream-player/app/build/outputs/apk/debug/app-debug.apk Universal-Player.apk
+        run: cp stream-player/app/build/outputs/apk/release/app-release.apk Universal-Player.apk
 
       - name: Publish latest APK release
         uses: softprops/action-gh-release@v2
@@ -158,6 +158,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Universal-Stream-Player-APK
-          path: stream-player/app/build/outputs/apk/debug/app-debug.apk
+          path: stream-player/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
