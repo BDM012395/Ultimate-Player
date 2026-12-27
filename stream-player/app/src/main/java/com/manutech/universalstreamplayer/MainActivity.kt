@@ -2589,6 +2589,23 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("OK", null).show()
             return
         }
+        if (category == "Series") {
+            val seriesGroups = entries.groupBy { it.seriesName.ifBlank { it.title } }
+            val seriesNames = seriesGroups.keys.sorted().toTypedArray()
+            AlertDialog.Builder(this).setTitle("Series").setItems(seriesNames) { _, seriesIndex ->
+                val seasons = seriesGroups[seriesNames[seriesIndex]].orEmpty().groupBy { it.seasonName.ifBlank { "Season 1" } }
+                val seasonNames = seasons.keys.sorted().toTypedArray()
+                AlertDialog.Builder(this).setTitle(seriesNames[seriesIndex]).setItems(seasonNames) { _, seasonIndex ->
+                    val episodes = seasons[seasonNames[seasonIndex]].orEmpty().sortedWith(compareBy<LibraryEntry> { if (it.episodeNumber > 0) it.episodeNumber else Int.MAX_VALUE }.thenBy { it.title })
+                    val episodeLabels = episodes.map { if (it.episodeNumber > 0) "Episode ${it.episodeNumber} • ${it.title}" else it.title }.toTypedArray()
+                    AlertDialog.Builder(this).setTitle(seasonNames[seasonIndex]).setItems(episodeLabels) { _, episodeIndex ->
+                        val episode = episodes[episodeIndex]
+                        playSavedStream(episode.uri, episode.title)
+                    }.setNegativeButton("CLOSE", null).show()
+                }.setNegativeButton("CLOSE", null).show()
+            }.setNegativeButton("CLOSE", null).show()
+            return
+        }
         val labels = entries.map { entry ->
             val icon = when (entry.category) {
                 "Live Sports" -> "LIVE"
