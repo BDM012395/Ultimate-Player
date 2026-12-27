@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><bitmap android:src="@drawable/rk_background_hd" android:gravity="fill"/></item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="90" android:startColor="#AA160923" android:centerColor="#44160923" android:endColor="#CC160923"/>
+        </shape>
+    </item>
+</layer-list>

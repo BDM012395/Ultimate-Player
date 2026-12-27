@@ -4,6 +4,7 @@
         <item name="colorPrimaryVariant">#6B2A83</item>
         <item name="colorOnPrimary">#1A0B2B</item>
         <item name="android:statusBarColor">#170B2D</item>
-        <item name="android:navigationBarColor">#0B1423</item>
+        <item name="android:navigationBarColor">#170B2D</item>
+            <item name="android:windowBackground">@drawable/rk_splash_background</item>
     </style>
 </resources>
