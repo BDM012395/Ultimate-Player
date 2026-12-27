@@ -16,7 +16,6 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
-import kotlin.jvm.functions.Function1
 import org.json.JSONObject
 
 /**
@@ -267,7 +266,7 @@ object ExtensionRuntime {
 
         val links = Collections.synchronizedList(mutableListOf<ResolvedStream>())
         val subtitles = Collections.synchronizedList(mutableListOf<ResolvedSubtitle>())
-        val subtitleCallback = Function1<Any?, Unit> { subtitle ->
+        val subtitleCallback: (Any?) -> Unit = { subtitle ->
             if (subtitle != null) {
                 val subtitleUrl = readProperty(subtitle, "url") as? String
                 if (!subtitleUrl.isNullOrBlank() &&
@@ -289,7 +288,7 @@ object ExtensionRuntime {
             }
             Unit
         }
-        val linkCallback = Function1<Any?, Unit> { link ->
+        val linkCallback: (Any?) -> Unit = { link ->
             if (link != null) {
                 val url = readProperty(link, "url") as? String
                 if (!url.isNullOrBlank() &&
