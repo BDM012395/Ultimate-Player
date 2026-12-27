@@ -350,6 +350,12 @@ class ExtensionsActivity : Activity() {
         stream.drmKeyRequestParameters.forEach { (key, value) -> keyParameters.put(key, value) }
         if (keyParameters.length() > 0) drm.put("keyRequestParameters", keyParameters)
         if (stream.drmUuid != null && headers.length() > 0) drm.put("licenseRequestHeaders", headers)
+        val subtitleArray = org.json.JSONArray()
+        stream.subtitles.forEach { subtitle ->
+            subtitleArray.put(JSONObject()
+                .put("language", subtitle.language)
+                .put("url", subtitle.url))
+        }
         val intent = Intent(this, MainActivity::class.java).apply {
             action = "com.manutech.universalstreamplayer.PLAY_STREAM"
             putExtra("media_url", stream.url)
@@ -357,6 +363,7 @@ class ExtensionsActivity : Activity() {
             putExtra("media_mime", mime)
             putExtra("media_referer", stream.referer)
             putExtra("media_headers", headers.toString())
+            if (subtitleArray.length() > 0) putExtra("media_subtitles", subtitleArray.toString())
             if (stream.drmUuid != null) putExtra("universal_player_drm", drm.toString())
         }
         startActivity(intent)
