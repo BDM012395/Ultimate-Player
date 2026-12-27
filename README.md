@@ -3,7 +3,7 @@
 Independent Android media player application with an owner-only Admin Catalog and a CloudStream-compatible provider/extension runtime.
 
 - App display name: **Ultimate Player**
-- Current app version declared in the Android project: **0.7.25** (versionCode 32)
+- Current app version declared in the Android project: **0.7.26** (versionCode 33)
 - Package name: `com.manutech.universalplayer.clone`
 - Android namespace: `com.manutech.universalstreamplayer`
 - Android project: `stream-player/`
@@ -26,6 +26,6 @@ The combined provider-runtime project is distributed under **GNU GPL-3.0**. See 
 
 - Keep the package name, namespace and NOVA stable signing identity unchanged.
 - Existing releases and APK assets must remain untouched.
-- Runtime validation workflows build a signed APK artifact for testing only; they do not publish a GitHub Release.
-- The CloudStream runtime integration remains on its feature branch and draft pull request until separately approved for merge/release.
+- Pull-request validation builds signed APK artifacts without publishing. A merge to `main` triggers the stable release workflow after signing and update-manifest checks.
+- Third-party provider loading, Live Sports compatibility, extractor resolution and real-device playback remain under validation; do not treat these as guaranteed until separately tested.
 - Do not change advertising SDKs as part of the provider runtime work.
