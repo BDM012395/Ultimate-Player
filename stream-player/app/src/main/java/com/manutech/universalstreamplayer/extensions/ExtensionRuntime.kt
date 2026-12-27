@@ -147,6 +147,7 @@ object ExtensionRuntime {
         return loadedExtension
     }
 
+    @Synchronized
     fun loadInstalled(context: Context): List<LoadedExtension> {
         val directory = File(context.filesDir, "extensions")
         if (!directory.isDirectory) return emptyList()
