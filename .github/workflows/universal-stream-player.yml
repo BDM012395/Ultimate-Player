@@ -66,7 +66,8 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y imagemagick
-          RES="stream-player/app/src/main/res"
+          APP="stream-player/app"
+          RES="$APP/src/main/res"
           mkdir -p "$RES/drawable-nodpi"
           curl -L --fail --retry 3 -A "UltimatePlayerAndroid/1.0 (artwork asset)" \
             "https://upload.wikimedia.org/wikipedia/commons/7/73/Radha-_Krishna%2C_Kalighat_Painting.jpg" \
