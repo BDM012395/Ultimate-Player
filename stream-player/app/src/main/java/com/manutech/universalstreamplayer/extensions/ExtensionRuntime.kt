@@ -102,7 +102,12 @@ object ExtensionRuntime {
             val addAssetPath = AssetManager::class.java.getMethod("addAssetPath", String::class.java)
             addAssetPath.invoke(assetManager, canonicalFile.absolutePath)
             val resources = Resources(assetManager, context.resources.displayMetrics, context.resources.configuration)
-            pluginClass.getMethod("setResources", Resources::class.java).invoke(plugin, resources)
+            // Upstream only attaches Resources to Android Plugin subclasses;
+            // direct BasePlugin implementations do not expose this property.
+            pluginClass.methods.firstOrNull { method ->
+                method.name == "setResources" &&
+                    method.parameterTypes.contentEquals(arrayOf(Resources::class.java))
+            }?.invoke(plugin, resources)
         }
 
         try {
