@@ -341,7 +341,9 @@ class ExtensionsActivity : Activity() {
             return
         }
         val headers = JSONObject()
-        stream.headers.forEach { (key, value) -> headers.put(key, value) }
+        stream.headers.forEach { (key, value) ->
+            if (!key.equals("referer", ignoreCase = true)) headers.put(key, value)
+        }
         stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
 
         val drm = JSONObject()
@@ -467,7 +469,10 @@ class ExtensionsActivity : Activity() {
             else -> null
         }
         val headers = JSONObject()
-        stream.headers.forEach { (key, value) -> headers.put(key, value) }
+        stream.headers.forEach { (key, value) ->
+            if (!key.equals("referer", ignoreCase = true)) headers.put(key, value)
+        }
+        stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
         val drm = JSONObject()
         stream.drmUuid?.let { drm.put("uuid", it) }
         stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
