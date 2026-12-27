@@ -52,6 +52,7 @@ class ExtensionsActivity : Activity() {
         content.addView(label("Add repositories, install verified providers, search sources and play streams in the built-in Ultimate Player.", 14, 0xFFB8C0CC.toInt()))
         content.addView(actionButton("＋  Add repository") { showAddRepositoryDialog() })
         content.addView(actionButton("Refresh repositories") { refreshRepositories() })
+        content.addView(actionButton("CloudStream GPL-3.0 license & source") { showLicenseDialog() })
 
         repositorySection = section("REPOSITORIES")
         extensionSection = section("AVAILABLE EXTENSIONS")
@@ -344,6 +345,26 @@ class ExtensionsActivity : Activity() {
         }
         startActivity(intent)
         finish()
+    }
+
+    private fun showLicenseDialog() {
+        val licenseText = assets.open("licenses/CLOUDSTREAM-GPL-3.0.txt")
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val textView = TextView(this).apply {
+            text = licenseText + "\\n\\nCloudStream source: https://github.com/recloudstream/cloudstream/tree/v4.9.1\\nUltimate Player source: https://github.com/BDM012395/Ultimate-Player"
+            textSize = 11f
+            setTextColor(0xFF202A36.toInt())
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val scroll = ScrollView(this).apply { addView(textView) }
+        AlertDialog.Builder(this)
+            .setTitle("Open-source license")
+            .setView(scroll)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Open source repository") { _, _ ->
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/BDM012395/Ultimate-Player/tree/feature/cloudstream-runtime-foundation/cloudstream-upstream")))
+            }
+            .show()
     }
 
     private fun message(title: String, detail: String) {
