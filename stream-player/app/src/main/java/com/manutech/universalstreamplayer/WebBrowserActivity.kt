@@ -44,7 +44,7 @@ class WebBrowserActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(16, 17, 20))
+            setBackgroundResource(R.drawable.rk_background)
         }
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -61,7 +61,7 @@ class WebBrowserActivity : AppCompatActivity() {
             setHintTextColor(Color.LTGRAY)
             hint = "Enter website address"
             setPadding(dp(10), 0, dp(10), 0)
-            setBackgroundColor(Color.rgb(42, 45, 51))
+            setBackgroundColor(0xCC352044.toInt())
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, action, _ ->
                 if (action == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
