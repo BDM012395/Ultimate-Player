@@ -474,9 +474,9 @@ class MainActivity : AppCompatActivity() {
         item("Settings", "App language, audio, subtitles, downloads, storage and more") {
             startActivity(android.content.Intent(this, PlayerSettingsActivity::class.java))
         }
-        item("App Updates & About", "App version, latest APK and update information") { showAboutScreen() }
         item("ADMIN CATALOG", "Owner-only online media catalog manager") { showCatalogAdmin() }
         if (getSharedPreferences("catalog_admin_settings", MODE_PRIVATE).contains("encrypted_admin_key")) item("ADMIN LOGOUT", "Remove saved admin access") { confirmAdminLogout() }
+        item("App Updates & About", "App version, latest APK and update information") { showAboutScreen() }
         drawer.setContentView(panel)
         drawer.window?.let { window ->
             window.setBackgroundDrawableResource(android.R.color.transparent)
