@@ -254,9 +254,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.import_playlist_button).setOnClickListener {
             playlistPicker.launch(arrayOf("audio/x-mpegurl","application/vnd.apple.mpegurl","application/x-mpegURL","text/plain","*/*"))
         }
-        findViewById<Button>(R.id.import_file_button).setOnClickListener {
-            mediaPicker.launch(arrayOf("video/*","audio/*"))
-        }
+        findViewById<Button>(R.id.import_file_button).setOnClickListener { showLocalFiles() }
         findViewById<Button>(R.id.live_sports_button).setOnClickListener {
             status.text = "Live TV & Sports कैटलॉग लोड हो रहा है…"
             refreshRemoteMediaCatalog {
@@ -2207,6 +2205,101 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private data class LocalVideoEntry(val uri: Uri, val name: String, val category: String, val durationMs: Long)
+    private var pendingLocalRenameUri: Uri? = null
+    private var pendingLocalRenameName: String? = null
+    private val localMediaPermissionResult = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val target = pendingLocalRenameUri
+            val newName = pendingLocalRenameName
+            if (target != null && !newName.isNullOrBlank()) {
+                val values = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, newName) }
+                runCatching { contentResolver.update(target, values, null, null) }
+                    .onSuccess { Toast.makeText(this, "नाम बदल दिया गया।", Toast.LENGTH_SHORT).show() }
+                    .onFailure { Toast.makeText(this, "नाम नहीं बदल सका।", Toast.LENGTH_LONG).show() }
+            } else Toast.makeText(this, "वीडियो डिलीट हो गया।", Toast.LENGTH_SHORT).show()
+        }
+        pendingLocalRenameUri = null
+        pendingLocalRenameName = null
+        showLocalFiles()
+    }
+
+    private fun queryLocalVideos(): List<LocalVideoEntry> {
+        val result = mutableListOf<LocalVideoEntry>()
+        val projection = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.RELATIVE_PATH, MediaStore.Video.Media.DURATION)
+        runCatching {
+            contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, projection, null, null, MediaStore.Video.Media.DATE_ADDED + " DESC")?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                val pathCol = cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+                val durationCol = cursor.getColumnIndex(MediaStore.Video.Media.DURATION)
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val name = cursor.getString(nameCol).orEmpty().ifBlank { "Video " + id }
+                    val folder = if (pathCol >= 0) cursor.getString(pathCol).orEmpty().lowercase() else ""
+                    val category = when { folder.contains("download") -> "Downloaded"; folder.contains("dcim") || folder.contains("camera") -> "Camera"; folder.contains("movies") -> "Movies"; else -> "Other videos" }
+                    val duration = if (durationCol >= 0) cursor.getLong(durationCol) else 0L
+                    val uri = android.content.ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+                    result.add(LocalVideoEntry(uri, name, category, duration))
+                }
+            }
+        }.onFailure { Toast.makeText(this, "फोन के वीडियो नहीं पढ़ सके: " + it.message, Toast.LENGTH_LONG).show() }
+        return result
+    }
+
+    private fun showLocalFiles() {
+        val videos = queryLocalVideos()
+        val categories = listOf("All videos", "Downloaded", "Movies", "Camera", "Other videos")
+        val counts = videos.groupingBy { it.category }.eachCount()
+        val labels = categories.map { name -> name + "  •  " + (if (name == "All videos") videos.size else counts[name] ?: 0) }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("LOCAL VIDEOS").setItems(labels) { _, index ->
+            val category = categories[index]
+            showLocalVideoList(category, if (category == "All videos") videos else videos.filter { it.category == category })
+        }.setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun showLocalVideoList(category: String, entries: List<LocalVideoEntry>) {
+        if (entries.isEmpty()) { AlertDialog.Builder(this).setTitle(category).setMessage("इस कैटेगरी में कोई वीडियो नहीं मिला।").setPositiveButton("OK", null).show(); return }
+        val labels = entries.map { entry -> entry.name + if (entry.durationMs > 0) "  •  " + (entry.durationMs / 60000) + ":" + ((entry.durationMs / 1000) % 60).toString().padStart(2, '0') else "" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle(category + " • " + entries.size).setItems(labels) { _, index ->
+            val entry = entries[index]
+            AlertDialog.Builder(this).setTitle(entry.name).setItems(arrayOf("PLAY", "RENAME", "DELETE")) { _, action ->
+                when (action) {
+                    0 -> { setPlayerOnlyVisible(true); play(entry.uri, contentResolver.getType(entry.uri)) }
+                    1 -> renameLocalVideo(entry)
+                    2 -> deleteLocalVideo(entry)
+                }
+            }.setNegativeButton("CANCEL", null).show()
+        }.setNegativeButton("BACK") { _, _ -> showLocalFiles() }.show()
+    }
+
+    private fun renameLocalVideo(entry: LocalVideoEntry) {
+        val input = EditText(this).apply { setText(entry.name); setSelection(text.length) }
+        AlertDialog.Builder(this).setTitle("Rename video").setView(input).setPositiveButton("SAVE") { _, _ ->
+            val name = input.text.toString().trim()
+            if (name.isBlank()) return@setPositiveButton
+            if (Build.VERSION.SDK_INT >= 30) {
+                pendingLocalRenameUri = entry.uri; pendingLocalRenameName = name
+                val request = MediaStore.createWriteRequest(contentResolver, listOf(entry.uri))
+                localMediaPermissionResult.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())
+            } else {
+                val values = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, name) }
+                runCatching { contentResolver.update(entry.uri, values, null, null) }.onSuccess { showLocalFiles() }.onFailure { Toast.makeText(this, "Rename failed", Toast.LENGTH_LONG).show() }
+            }
+        }.setNegativeButton("CANCEL", null).show()
+    }
+
+    private fun deleteLocalVideo(entry: LocalVideoEntry) {
+        AlertDialog.Builder(this).setTitle("Delete video?").setMessage(entry.name + "\nयह वीडियो फोन से डिलीट होगा।").setPositiveButton("DELETE") { _, _ ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                pendingLocalRenameUri = entry.uri; pendingLocalRenameName = null
+                val request = MediaStore.createDeleteRequest(contentResolver, listOf(entry.uri))
+                localMediaPermissionResult.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())
+            } else {
+                runCatching { contentResolver.delete(entry.uri, null, null) }.onSuccess { showLocalFiles() }.onFailure { Toast.makeText(this, "Delete failed", Toast.LENGTH_LONG).show() }
+            }
+        }.setNegativeButton("CANCEL", null).show()
+    }
     private fun importMedia(uri: Uri) {
         keepUriPermission(uri)
         val mime = contentResolver.getType(uri).orEmpty()
