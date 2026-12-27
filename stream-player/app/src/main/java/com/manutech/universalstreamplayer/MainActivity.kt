@@ -38,6 +38,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.manutech.universalstreamplayer.extensions.ExtensionAutoUpdateWorker
+import com.manutech.universalstreamplayer.extensions.ExtensionRuntime
 import java.util.concurrent.TimeUnit
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -153,6 +154,7 @@ class MainActivity : AppCompatActivity() {
         WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
             ExtensionAutoUpdateWorker.WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, extensionUpdateRequest
         )
+        Thread({ runCatching { ExtensionRuntime.loadInstalled(applicationContext) } }, "extension-startup-loader").start()
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
