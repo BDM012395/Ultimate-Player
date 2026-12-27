@@ -37,7 +37,6 @@
   <EditText android:id="@+id/url_input" android:layout_width="1dp" android:layout_height="1dp" android:visibility="gone" android:inputType="textUri"/>
   <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="MY ENTERTAINMENT LIBRARY" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="17sp" android:paddingTop="14dp" android:paddingBottom="5dp"/>
   <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Save streams by name, import playlists and play your media." android:textColor="#E3D3EF" android:textSize="12sp" android:paddingBottom="12dp"/>
-  <Button android:id="@+id/add_link_button" android:layout_width="match_parent" android:layout_height="54dp" android:text="+  ADD STREAM LINK" android:textAllCaps="false" android:textStyle="bold" android:textColor="#24102F" android:backgroundTint="#D6A84B"/>
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
    <Button android:id="@+id/import_playlist_button" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="IMPORT M3U" android:textAllCaps="false" android:textSize="12sp" android:textColor="#FFFFFF" android:backgroundTint="#5B2676"/>
    <Space android:layout_width="8dp" android:layout_height="1dp"/>
