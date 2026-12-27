@@ -141,9 +141,10 @@ object ExtensionRepositoryClient {
             val hashTemp = File(pluginDirectory, hashFile.name + ".tmp")
             val packageBackup = File(pluginDirectory, destination.name + ".previous")
             val hashBackup = File(pluginDirectory, hashFile.name + ".previous")
-            listOf(packageBackup, hashBackup, hashTemp).forEach { file ->
-                if (file.exists()) file.delete()
+            require(!packageBackup.exists() && !hashBackup.exists()) {
+                "A previous extension update is awaiting runtime verification. Restart Ultimate Player before applying another update."
             }
+            if (hashTemp.exists()) hashTemp.delete()
             hashTemp.writeText(expectedHash)
 
             val hadPreviousPackage = destination.exists()
@@ -180,6 +181,7 @@ object ExtensionRepositoryClient {
             return destination
         } catch (error: Throwable) {
             temporary.delete()
+            File(pluginDirectory, destination.name + ".sha256.tmp").delete()
             throw error
         }
     }
