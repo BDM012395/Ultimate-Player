@@ -20,6 +20,12 @@ import android.view.ScaleGestureDetector
 import android.view.WindowManager
 import android.text.InputType
 import android.provider.OpenableColumns
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.ContentValues
+import android.provider.MediaStore
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import android.widget.*
@@ -73,6 +79,8 @@ class MainActivity : AppCompatActivity() {
     private var pipRootContentPadding: IntArray? = null
     private var player: ExoPlayer? = null
     @Volatile private var manualRecordingActive = false
+    private val recordingNotificationId = 73014
+    private val recordingNotificationChannel = "ultimate_player_recording"
     @Volatile private var manualRecordingConnection: HttpURLConnection? = null
     private var manualRecordingThread: Thread? = null
     @Volatile private var playbackRequestGeneration = 0
@@ -3993,6 +4001,8 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "रिकॉर्डिंग फ़ोल्डर नहीं बन सका।", Toast.LENGTH_LONG).show()
             return
         }
+        ensureRecordingNotificationChannel()
+        showRecordingNotification("रिकॉर्डिंग चालू है", "वीडियो रिकॉर्ड हो रहा है। रोकने पर Movies/Ultimate Player में सेव होगा।", ongoing = true)
         manualRecordingActive = true
         refreshManualRecordingButtons()
         status.text = if (isHls) "HLS recording started…" else "Recording started…"
@@ -4034,11 +4044,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 runOnUiThread {
                     if (outputFile != null && outputFile!!.exists() && outputFile!!.length() > 0L) {
-                        status.text = "Recording saved: ${outputFile!!.name}"
-                        Toast.makeText(this, "रिकॉर्डिंग सेव हो गई।", Toast.LENGTH_LONG).show()
+                        val savedUri = publishRecordingToMovies(outputFile!!)
+                        val location = if (savedUri != null) "Movies/Ultimate Player" else outputFile!!.parent.orEmpty()
+                        status.text = "Recording saved: ${outputFile!!.name} • $location"
+                        Toast.makeText(this, "रिकॉर्डिंग सेव: $location", Toast.LENGTH_LONG).show()
+                        showRecordingNotification("रिकॉर्डिंग सेव हो गई", "${outputFile!!.name} • $location", savedUri, ongoing = false)
                     } else {
                         status.text = "Recording stopped; no media data was received."
                         Toast.makeText(this, "रिकॉर्डिंग में डेटा नहीं मिला।", Toast.LENGTH_LONG).show()
+                        cancelRecordingNotification()
                     }
                 }
             } catch (error: Exception) {
@@ -4046,6 +4060,7 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         status.text = "Recording failed: ${error.message.orEmpty()}"
                         Toast.makeText(this, "रिकॉर्डिंग विफल: ${error.message.orEmpty()}", Toast.LENGTH_LONG).show()
+                        showRecordingNotification("रिकॉर्डिंग विफल", error.message.orEmpty(), ongoing = false)
                     }
                 } else {
                     runOnUiThread {
@@ -4058,7 +4073,10 @@ class MainActivity : AppCompatActivity() {
                 manualRecordingActive = false
                 manualRecordingConnection?.disconnect()
                 manualRecordingConnection = null
-                runOnUiThread { refreshManualRecordingButtons() }
+                runOnUiThread {
+                    refreshManualRecordingButtons()
+                    if (!manualRecordingActive) cancelRecordingNotification()
+                }
             }
         }, "ultimate-player-manual-recording").apply { isDaemon = true; start() }
         Toast.makeText(this, "रिकॉर्डिंग शुरू हो गई।", Toast.LENGTH_SHORT).show()
@@ -4221,6 +4239,114 @@ class MainActivity : AppCompatActivity() {
         return file
     }
 
+    private fun ensureRecordingNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            val channel = NotificationChannel(
+                recordingNotificationChannel,
+                "Recording status",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "Shows when Ultimate Player is recording a stream." }
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    private fun showRecordingNotification(
+        title: String,
+        message: String,
+        savedUri: Uri? = null,
+        ongoing: Boolean
+    ) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        val openIntent = android.content.Intent(this, MainActivity::class.java).apply {
+            flags = android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this, 73014, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+        )
+        val builder = NotificationCompat.Builder(this, recordingNotificationChannel)
+            .setSmallIcon(android.R.drawable.presence_video_online)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentIntent(pending)
+            .setOngoing(ongoing)
+            .setAutoCancel(!ongoing)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+        if (savedUri != null) {
+            val viewIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(savedUri, contentResolver.getType(savedUri) ?: "video/*")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val viewPending = PendingIntent.getActivity(
+                this, 73015, viewIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+            )
+            builder.addAction(android.R.drawable.ic_media_play, "वीडियो खोलें", viewPending)
+        }
+        NotificationManagerCompat.from(this).notify(recordingNotificationId, builder.build())
+    }
+
+    private fun cancelRecordingNotification() {
+        NotificationManagerCompat.from(this).cancel(recordingNotificationId)
+    }
+
+    // Publish completed recordings to the shared Movies collection so they are
+    // visible in Android gallery/file apps instead of being trapped in Android/data.
+    private fun publishRecordingToMovies(source: java.io.File): Uri? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val extension = source.extension.lowercase()
+                val mime = when (extension) {
+                    "mp4", "mov" -> "video/mp4"
+                    "webm" -> "video/webm"
+                    "mkv" -> "video/x-matroska"
+                    "ts" -> "video/mp2t"
+                    else -> "application/octet-stream"
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, source.name)
+                    put(MediaStore.Video.Media.MIME_TYPE, mime)
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Ultimate Player")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return null
+                try {
+                    contentResolver.openOutputStream(uri, "w")!!.use { output ->
+                        source.inputStream().use { input -> input.copyTo(output) }
+                    }
+                    values.clear()
+                    values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                    contentResolver.update(uri, values, null, null)
+                    source.delete()
+                    uri
+                } catch (error: Exception) {
+                    contentResolver.delete(uri, null, null)
+                    throw error
+                }
+            } else {
+                val publicFolder = java.io.File(
+                    android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES),
+                    "Ultimate Player"
+                )
+                if (!publicFolder.exists() && !publicFolder.mkdirs()) return null
+                val destination = java.io.File(publicFolder, source.name)
+                source.copyTo(destination, overwrite = true)
+                source.delete()
+                android.media.MediaScannerConnection.scanFile(this, arrayOf(destination.absolutePath), null, null)
+                Uri.fromFile(destination)
+            }
+        } catch (error: Exception) {
+            android.util.Log.e("UltimatePlayerRecording", "Could not publish recording to Movies", error)
+            null
+        }
+    }
+
     private fun refreshManualRecordingButtons() {
         if (!::pv.isInitialized) return
         manualActionBar?.findViewById<ImageButton>(R.id.nova_record_start)?.apply {
@@ -4241,8 +4367,9 @@ class MainActivity : AppCompatActivity() {
         manualRecordingActive = false
         refreshManualRecordingButtons()
         manualRecordingConnection?.disconnect()
+        showRecordingNotification("रिकॉर्डिंग सेव हो रही है", "कृपया प्रतीक्षा करें…", ongoing = true)
         status.text = "Stopping recording…"
-        Toast.makeText(this, "रिकॉर्डिंग बंद की जा रही है।", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "रिकॉर्डिंग बंद करके Movies फ़ोल्डर में सेव की जा रही है।", Toast.LENGTH_SHORT).show()
     }
 
     private fun copyCurrentPlaybackLink() {
