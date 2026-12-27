@@ -200,6 +200,9 @@ class ExtensionsActivity : AppCompatActivity() {
                 }
                 found.forEach { (repository, entries) ->
                     extensionSection.addView(label("${repository.name} · ${entries.size} extensions", 14, 0xFFFFFFFF.toInt(), true))
+                    extensionSection.addView(actionButton("Download All · ${entries.size} providers") {
+                        installAllFromRepository(repository.name, entries)
+                    })
                     entries.sortedBy { it.name }.forEach { extension ->
                         extensions.add(extension)
                         val installed = ExtensionRuntime.loadedExtensions().any { it.internalName == extension.internalName }
@@ -217,6 +220,68 @@ class ExtensionsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Installs or updates every compatible extension in one repository.
+     * A provider failure is isolated so the remaining providers are still processed.
+     */
+    private fun installAllFromRepository(
+        repositoryName: String,
+        entries: List<ExtensionRepositoryClient.Extension>
+    ) {
+        val compatible = entries.filter { it.apiVersion == 1 && it.status != 0 }
+        if (compatible.isEmpty()) {
+            message("Nothing to install", "No enabled API v1 providers were found in $repositoryName.")
+            return
+        }
+        setBusy("Preparing $repositoryName…")
+        worker.execute {
+            val failures = mutableListOf<String>()
+            var installedCount = 0
+            var updatedCount = 0
+            var skippedCount = 0
+            var restartRequired = false
+            val directory = java.io.File(filesDir, "extensions")
+
+            compatible.forEachIndexed { index, extension ->
+                mainHandler.post { setBusy("[${index + 1}/${compatible.size}] Processing ${extension.name}…") }
+                try {
+                    val current = ExtensionRuntime.loadedExtensions()
+                        .firstOrNull { it.internalName == extension.internalName }
+                    if (current != null && extension.version <= current.version) {
+                        skippedCount++
+                    } else {
+                        val packageFile = ExtensionRepositoryClient.downloadVerified(extension, directory)
+                        if (current != null) {
+                            updatedCount++
+                            restartRequired = true
+                        } else {
+                            ExtensionRuntime.load(this, packageFile, extension.fileHash ?: "")
+                            installedCount++
+                        }
+                    }
+                } catch (error: Throwable) {
+                    failures.add("${extension.name}: ${error.message ?: error.javaClass.simpleName}")
+                }
+            }
+
+            mainHandler.post {
+                showLoadedProviders(ExtensionRuntime.loadedExtensions().map { it.displayName })
+                val summary = buildString {
+                    append("Installed: $installedCount")
+                    append("\nUpdated: $updatedCount")
+                    append("\nAlready current: $skippedCount")
+                    append("\nFailed: ${failures.size}")
+                    if (restartRequired) append("\n\nRestart Ultimate Player to activate updated providers.")
+                    if (failures.isNotEmpty()) {
+                        append("\n\nFailures:")
+                        failures.take(12).forEach { append("\n• $it") }
+                        if (failures.size > 12) append("\n…and ${failures.size - 12} more.")
+                    }
+                }
+                message("Download All finished · $repositoryName", summary)
+            }
+        }
+    }
     private fun installAndLoad(extension: ExtensionRepositoryClient.Extension) {
         if (extension.apiVersion != 1) {
             message("Incompatible extension", "This extension declares API version ${extension.apiVersion}. This build supports API version 1.")
