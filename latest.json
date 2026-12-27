@@ -1,7 +1,7 @@
 {
-  "version": "0.7.20",
-  "versionCode": 27,
+  "version": "0.7.21",
+  "versionCode": 28,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.20/Universal-Player.apk",
-  "releaseNotes": "Search playback visibility improvements and embedded player download/record controls."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.21/Universal-Player.apk",
+  "releaseNotes": "Move selected search playback above results and restore results after stopping."
 }
