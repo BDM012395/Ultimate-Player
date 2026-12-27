@@ -321,6 +321,40 @@ class MainActivity : AppCompatActivity() {
         if (isFullscreen) exitFullscreen()
     }
 
+    private fun parseIncomingSubtitleConfigurations(raw: String?): List<MediaItem.SubtitleConfiguration> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val subtitleUrl = item.optString("url").trim()
+                    if (!subtitleUrl.startsWith("https://", true) &&
+                        !subtitleUrl.startsWith("http://", true)
+                    ) continue
+                    val language = item.optString("language").takeIf { it.isNotBlank() } ?: "und"
+                    val path = Uri.parse(subtitleUrl).path.orEmpty().lowercase()
+                    val mimeType = when {
+                        path.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
+                        path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+                        path.endsWith(".ttml") || path.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
+                        else -> MimeTypes.TEXT_VTT
+                    }
+                    add(
+                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
+                            .setMimeType(mimeType)
+                            .setLanguage(language)
+                            .setLabel(language)
+                            .build()
+                    )
+                }
+            }
+        }.getOrElse {
+            android.util.Log.w("UltimatePlayerSubtitles", "Ignoring malformed provider subtitles", it)
+            emptyList()
+        }
+    }
+
     private fun handleIncomingVideoIntent(incoming: android.content.Intent?) {
         if (incoming == null) return
         if (incoming.action == "com.manutech.universalstreamplayer.ADD_TO_CATALOG") {
@@ -355,6 +389,7 @@ class MainActivity : AppCompatActivity() {
             }.onFailure { android.util.Log.w("UniversalPlayerIntent", "Ignoring malformed media_headers", it) }
         }
         val incomingDrmInfo = parseIncomingDrmInfo(incoming.getStringExtra("universal_player_drm"))
+        val incomingSubtitles = parseIncomingSubtitleConfigurations(incoming.getStringExtra("media_subtitles"))
 
         var sharedUri: Uri? = explicitMediaUrl?.let { Uri.parse(it) } ?: incoming.data
 
@@ -422,7 +457,14 @@ class MainActivity : AppCompatActivity() {
                 isExternalPlayerOnly = true
                 val effectiveMime = incoming.getStringExtra("media_mime")?.takeIf { it.isNotBlank() }
                     ?: mime.ifBlank { null }
-                play(sharedUri, effectiveMime, intentHeaders, displayTitle = displayName, incomingDrmInfo = incomingDrmInfo)
+                play(
+                    sharedUri,
+                    effectiveMime,
+                    intentHeaders,
+                    displayTitle = displayName,
+                    incomingDrmInfo = incomingDrmInfo,
+                    externalSubtitles = incomingSubtitles
+                )
             } catch (e: Exception) {
                 status.text = "File open error: ${e.message.orEmpty()}"
             }
@@ -442,7 +484,13 @@ class MainActivity : AppCompatActivity() {
         url.setText(mediaUrl)
         setPlayerOnlyVisible(true)
         isExternalPlayerOnly = true
-        play(uri, incoming.getStringExtra("media_mime")?.takeIf { it.isNotBlank() }, headers, incomingDrmInfo = incomingDrmInfo)
+        play(
+            uri,
+            incoming.getStringExtra("media_mime")?.takeIf { it.isNotBlank() },
+            headers,
+            incomingDrmInfo = incomingDrmInfo,
+            externalSubtitles = incomingSubtitles
+        )
     }
 
 
@@ -3836,7 +3884,8 @@ class MainActivity : AppCompatActivity() {
         mpdInspectionComplete: Boolean = false,
         incomingDrmInfo: IncomingDrmInfo? = null,
         playbackGeneration: Int? = null,
-        allowSavedLicenseFallback: Boolean = false
+        allowSavedLicenseFallback: Boolean = false,
+        externalSubtitles: List<MediaItem.SubtitleConfiguration> = emptyList()
     ) {
         val activeGeneration = playbackGeneration ?: synchronized(this) {
             playbackRequestGeneration++
@@ -3859,7 +3908,7 @@ class MainActivity : AppCompatActivity() {
                 val drmInfo = inspectMpdDrm(uri.toString(), requestHeaders)
                 runOnUiThread {
                     if (activeGeneration != playbackRequestGeneration || isFinishing || isDestroyed) return@runOnUiThread
-                    play(uri, mimeOverride, requestHeaders, clearKeyValue, displayTitle, drmInfo, true, incomingDrmInfo, activeGeneration, allowSavedLicenseFallback)
+                    play(uri, mimeOverride, requestHeaders, clearKeyValue, displayTitle, drmInfo, true, incomingDrmInfo, activeGeneration, allowSavedLicenseFallback, externalSubtitles)
                 }
             }.start()
             return
@@ -3913,6 +3962,7 @@ class MainActivity : AppCompatActivity() {
         val item = MediaItem.Builder().setUri(uri)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(resolvedTitle).build()).apply {
             if (mime != null) setMimeType(mime)
+            if (externalSubtitles.isNotEmpty()) setSubtitleConfigurations(externalSubtitles)
             val uuid = if (inlineClearKey != null) null else selectedDrmUuid
             val license = selectedLicenseUrl
             if (uuid != null && !license.isNullOrBlank()) {
