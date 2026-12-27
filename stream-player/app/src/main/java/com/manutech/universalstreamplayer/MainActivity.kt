@@ -1339,7 +1339,7 @@ class MainActivity : AppCompatActivity() {
                 return ""
             }
             var title = meta("og:title", "twitter:title")
-            if (title.isBlank()) title = Regex("<title[^>]*>(.*?)</title>", RegexOption.IGNORE_CASE or RegexOption.DOT_MATCHES_ALL)
+            if (title.isBlank()) title = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
                 .find(body)?.groupValues?.getOrNull(1)?.let { android.text.Html.fromHtml(it, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim() }.orEmpty()
             val description = meta("og:description", "description", "twitter:description")
             var image = meta("og:image", "og:image:url", "twitter:image")
