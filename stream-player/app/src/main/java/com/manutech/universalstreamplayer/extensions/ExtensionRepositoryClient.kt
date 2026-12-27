@@ -137,25 +137,46 @@ object ExtensionRepositoryClient {
                 connection.disconnect()
             }
 
-            val backup = File(pluginDirectory, destination.name + ".previous")
-            if (backup.exists()) backup.delete()
-            val hadPrevious = destination.exists()
-            if (hadPrevious && !destination.renameTo(backup)) {
-                throw IllegalStateException("Cannot preserve the previous extension package.")
-            }
-            if (!temporary.renameTo(destination)) {
-                if (hadPrevious) backup.renameTo(destination)
-                throw IllegalStateException("Cannot finalize the verified extension package.")
-            }
-            backup.delete()
             val hashFile = File(pluginDirectory, destination.name + ".sha256")
             val hashTemp = File(pluginDirectory, hashFile.name + ".tmp")
-            hashTemp.writeText(expectedHash)
-            if (hashFile.exists()) hashFile.delete()
-            if (!hashTemp.renameTo(hashFile)) {
-                destination.delete()
-                throw IllegalStateException("Cannot save the verified extension hash.")
+            val packageBackup = File(pluginDirectory, destination.name + ".previous")
+            val hashBackup = File(pluginDirectory, hashFile.name + ".previous")
+            listOf(packageBackup, hashBackup, hashTemp).forEach { file ->
+                if (file.exists()) file.delete()
             }
+            hashTemp.writeText(expectedHash)
+
+            val hadPreviousPackage = destination.exists()
+            val hadPreviousHash = hashFile.exists()
+            if (hadPreviousPackage && !destination.renameTo(packageBackup)) {
+                throw IllegalStateException("Cannot preserve the previous extension package.")
+            }
+            if (hadPreviousHash && !hashFile.renameTo(hashBackup)) {
+                if (hadPreviousPackage) packageBackup.renameTo(destination)
+                throw IllegalStateException("Cannot preserve the previous extension verification hash.")
+            }
+
+            try {
+                if (!temporary.renameTo(destination)) {
+                    throw IllegalStateException("Cannot finalize the verified extension package.")
+                }
+                if (!hashTemp.renameTo(hashFile)) {
+                    throw IllegalStateException("Cannot save the verified extension hash.")
+                }
+            } catch (error: Throwable) {
+                destination.delete()
+                hashFile.delete()
+                if (hadPreviousPackage && !packageBackup.renameTo(destination)) {
+                    error.addSuppressed(IllegalStateException("Could not restore the previous extension package."))
+                }
+                if (hadPreviousHash && !hashBackup.renameTo(hashFile)) {
+                    error.addSuppressed(IllegalStateException("Could not restore the previous extension hash."))
+                }
+                throw error
+            }
+
+            packageBackup.delete()
+            hashBackup.delete()
             return destination
         } catch (error: Throwable) {
             temporary.delete()
