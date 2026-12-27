@@ -1,22 +1,22 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 android {
     namespace = "com.manutech.universalstreamplayer"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.manutech.universalplayer.clone"
         minSdk = 23
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.7.25"
+        versionCode = 33
+        versionName = "0.7.26"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
-    kotlinOptions { jvmTarget = "17" }
 
     val novaKeystorePath = System.getenv("NOVA_KEYSTORE_PATH")
     val novaKeystorePassword = System.getenv("NOVA_KEYSTORE_PASSWORD")
@@ -62,4 +62,15 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-smoothstreaming:1.5.1")
     implementation("androidx.media3:media3-exoplayer-rtsp:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+
+    // Use the Android target, not the plain JVM target: it supplies the real
+    // Android Context bridge required by CloudStream-compatible providers.
+    implementation("com.lagradost.api:library-android:1.0.1")
+    // Match CloudStream's Android runtime support for NewPipe NIO and legacy TLS.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    implementation("org.conscrypt:conscrypt-android:2.5.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 }

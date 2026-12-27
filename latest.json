@@ -1,7 +1,7 @@
 {
-  "version": "0.7.25",
-  "versionCode": 32,
+  "version": "0.7.26",
+  "versionCode": 33,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.25/Universal-Player.apk",
-  "releaseNotes": "Restore the previous stable devotional theme and blurred Radha-Krishna background from v0.7.23; retain the existing app identity and update path."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.26/Universal-Player.apk",
+  "releaseNotes": "Ultimate Player 0.7.26: unified Manage Catalog foundation, provider/extension runtime foundation, security and signing/build updates. Live Sports provider compatibility and real-device provider/playback checks remain pending for a later update."
 }

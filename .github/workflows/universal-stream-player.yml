@@ -7,6 +7,11 @@ on:
     paths:
       - "stream-player/**"
       - ".github/workflows/universal-stream-player.yml"
+  pull_request:
+    branches: ["main", "feature/cloudstream-runtime-foundation"]
+    paths:
+      - "stream-player/**"
+      - ".github/workflows/universal-stream-player.yml"
 
 permissions:
   contents: write
@@ -16,8 +21,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Checkout
+      - name: Checkout including pinned CloudStream source
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -31,12 +38,20 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses
-          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "9.3.1"
+
+      - name: Build and publish pinned CloudStream Android API locally
+        working-directory: cloudstream-upstream
+        run: |
+          set -euo pipefail
+          sed -i 's/compileSdk = "37"/compileSdk = "36"/' gradle/libs.versions.toml
+          ./gradlew --no-daemon :library:assemble :library:publishToMavenLocal
+          test -s "$HOME/.m2/repository/com/lagradost/api/library-android/1.0.1/library-android-1.0.1.pom"
 
       - name: Configure stable APK signing
         id: signing
@@ -130,6 +145,7 @@ jobs:
         run: cp stream-player/app/build/outputs/apk/release/app-release.apk Universal-Player.apk
 
       - name: Publish latest APK release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.app_version.outputs.version }}

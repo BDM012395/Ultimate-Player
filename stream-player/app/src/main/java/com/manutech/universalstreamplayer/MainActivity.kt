@@ -32,6 +32,18 @@ import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.manutech.universalstreamplayer.extensions.ExtensionAutoUpdateWorker
+import com.manutech.universalstreamplayer.extensions.ExtensionRuntime
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -127,6 +139,10 @@ class MainActivity : AppCompatActivity() {
         java.util.concurrent.LinkedBlockingQueue(160)
     ) { task -> Thread(task, "iptv-logo-loader").apply { isDaemon = true } }
     private val libraryPrefs by lazy { getSharedPreferences("nova_local_library", MODE_PRIVATE) }
+    private val homeSearchExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var homeSearchGeneration = 0
+    @Volatile private var homeProviderNames: List<String> = emptyList()
+    private val homeProviderPrefs by lazy { getSharedPreferences("home_provider_selection", MODE_PRIVATE) }
 
     private val playlistPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { importPlaylist(it) }
@@ -137,6 +153,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val extensionUpdateConstraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.UNMETERED)
+            .build()
+        val extensionUpdateRequest = PeriodicWorkRequestBuilder<ExtensionAutoUpdateWorker>(12, TimeUnit.HOURS)
+            .setConstraints(extensionUpdateConstraints)
+            .build()
+        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            ExtensionAutoUpdateWorker.WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, extensionUpdateRequest
+        )
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
@@ -164,6 +189,10 @@ class MainActivity : AppCompatActivity() {
         installManualActionBar()
         manualActionBar?.visibility = View.GONE
         applySavedPlayerLanguageDefaults()
+        Thread {
+            runCatching { com.manutech.universalstreamplayer.extensions.ExtensionRuntime.loadInstalled(applicationContext) }
+                .onFailure { android.util.Log.e("UltimateExtensions", "Installed provider loading failed", it) }
+        }.start()
         pv.controllerShowTimeoutMs = 2500
         pv.setControllerHideOnTouch(true)
         pv.setControllerAutoShow(false)
@@ -252,7 +281,6 @@ class MainActivity : AppCompatActivity() {
             // Stop any periodic phone-library health checker left by an older APK.
             cancelUniqueWork("universal_player_link_health_check")
         }
-        findViewById<Button>(R.id.add_link_button).setOnClickListener { showAddLinkDialog() }
         findViewById<Button>(R.id.import_playlist_button).setOnClickListener {
             playlistPicker.launch(arrayOf("audio/x-mpegurl","application/vnd.apple.mpegurl","application/x-mpegURL","text/plain","*/*"))
         }
@@ -317,8 +345,50 @@ class MainActivity : AppCompatActivity() {
         if (isFullscreen) exitFullscreen()
     }
 
+    private fun parseIncomingSubtitleConfigurations(raw: String?): List<MediaItem.SubtitleConfiguration> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val subtitleUrl = item.optString("url").trim()
+                    if (!subtitleUrl.startsWith("https://", true) &&
+                        !subtitleUrl.startsWith("http://", true)
+                    ) continue
+                    val language = item.optString("language").takeIf { it.isNotBlank() } ?: "und"
+                    val path = Uri.parse(subtitleUrl).path.orEmpty().lowercase()
+                    val mimeType = when {
+                        path.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
+                        path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+                        path.endsWith(".ttml") || path.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
+                        else -> MimeTypes.TEXT_VTT
+                    }
+                    add(
+                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
+                            .setMimeType(mimeType)
+                            .setLanguage(language)
+                            .setLabel(language)
+                            .build()
+                    )
+                }
+            }
+        }.getOrElse {
+            android.util.Log.w("UltimatePlayerSubtitles", "Ignoring malformed provider subtitles", it)
+            emptyList()
+        }
+    }
+
     private fun handleIncomingVideoIntent(incoming: android.content.Intent?) {
         if (incoming == null) return
+        if (incoming.action == "com.manutech.universalstreamplayer.ADD_TO_CATALOG") {
+            val prefill = runCatching { JSONObject(incoming.getStringExtra("admin_catalog_prefill") ?: "{}") }.getOrElse {
+                AlertDialog.Builder(this).setTitle("Catalog handoff failed").setMessage(it.message ?: "Invalid catalog data.").setPositiveButton("OK", null).show()
+                return
+            }
+            showCatalogAdmin(prefill)
+            return
+        }
         // Invalidate any slower MPD inspection started for a previous incoming intent.
         synchronized(this) { playbackRequestGeneration++ }
 
@@ -343,6 +413,7 @@ class MainActivity : AppCompatActivity() {
             }.onFailure { android.util.Log.w("UniversalPlayerIntent", "Ignoring malformed media_headers", it) }
         }
         val incomingDrmInfo = parseIncomingDrmInfo(incoming.getStringExtra("universal_player_drm"))
+        val incomingSubtitles = parseIncomingSubtitleConfigurations(incoming.getStringExtra("media_subtitles"))
 
         var sharedUri: Uri? = explicitMediaUrl?.let { Uri.parse(it) } ?: incoming.data
 
@@ -388,7 +459,7 @@ class MainActivity : AppCompatActivity() {
             val isRemoteStreamUrl = sharedUri.scheme == "http" || sharedUri.scheme == "https"
             val sharedPath = (sharedUri.path ?: sharedUri.toString().substringBefore('?'))
                 .lowercase(java.util.Locale.ROOT)
-            val displayName = queryDisplayName(sharedUri)
+            val displayName = incoming.getStringExtra("media_title")?.trim()?.takeIf { it.isNotBlank() } ?: queryDisplayName(sharedUri)
             // Restore the proven v1.10.57-v1.10.59 routing:
             // remote URLs are direct playback targets, including remote .m3u8 links.
             // Local/content playlist files are imported into the library.
@@ -410,7 +481,14 @@ class MainActivity : AppCompatActivity() {
                 isExternalPlayerOnly = true
                 val effectiveMime = incoming.getStringExtra("media_mime")?.takeIf { it.isNotBlank() }
                     ?: mime.ifBlank { null }
-                play(sharedUri, effectiveMime, intentHeaders, displayTitle = displayName, incomingDrmInfo = incomingDrmInfo)
+                play(
+                    sharedUri,
+                    effectiveMime,
+                    intentHeaders,
+                    displayTitle = displayName,
+                    incomingDrmInfo = incomingDrmInfo,
+                    externalSubtitles = incomingSubtitles
+                )
             } catch (e: Exception) {
                 status.text = "File open error: ${e.message.orEmpty()}"
             }
@@ -430,7 +508,14 @@ class MainActivity : AppCompatActivity() {
         url.setText(mediaUrl)
         setPlayerOnlyVisible(true)
         isExternalPlayerOnly = true
-        play(uri, incoming.getStringExtra("media_mime")?.takeIf { it.isNotBlank() }, headers, incomingDrmInfo = incomingDrmInfo)
+        play(
+            uri,
+            incoming.getStringExtra("media_mime")?.takeIf { it.isNotBlank() },
+            headers,
+            displayTitle = incoming.getStringExtra("media_title")?.takeIf { it.isNotBlank() },
+            incomingDrmInfo = incomingDrmInfo,
+            externalSubtitles = incomingSubtitles
+        )
     }
 
 
@@ -474,7 +559,13 @@ class MainActivity : AppCompatActivity() {
         item("Settings", "App language, audio, subtitles, downloads, storage and more") {
             startActivity(android.content.Intent(this, PlayerSettingsActivity::class.java))
         }
-        item("ADMIN CATALOG", "Owner-only online media catalog manager") { showCatalogAdmin() }
+        item("Providers", "Browse installed providers and choose the Home Search source") {
+            startActivity(android.content.Intent(this, ProvidersActivity::class.java))
+        }
+        item("Extensions & Providers", "Manage repositories, install providers and search sources") {
+            startActivity(android.content.Intent(this, ExtensionsActivity::class.java))
+        }
+        item("MANAGE CATALOG", "Add, view, edit and remove links by their source") { showUnifiedCatalogManager() }
         if (getSharedPreferences("catalog_admin_settings", MODE_PRIVATE).contains("encrypted_admin_key")) item("ADMIN LOGOUT", "Remove saved admin access") { confirmAdminLogout() }
         item("App Updates & About", "App version, latest APK and update information") { showAboutScreen() }
         drawer.setContentView(panel)
@@ -488,15 +579,232 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+    private fun showUnifiedCatalogManager() {
+        val options = arrayOf(
+            "＋ Add Link",
+            "Local Device Links",
+            "GitHub — sports.json",
+            "GitHub — iptv.m3u",
+            "GitHub — extra-iptv.m3u",
+            "Cloudflare Admin Media Catalog"
+        )
+        AlertDialog.Builder(this).setTitle("MANAGE CATALOG")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showAddLinkDialog()
+                    1 -> showLocalCatalogItems()
+                    2 -> showGitHubCatalogItems("sports")
+                    3 -> showGitHubCatalogItems("iptv")
+                    4 -> showGitHubCatalogItems("extra-iptv")
+                    5 -> showCatalogAdmin()
+                }
+            }.setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun showLocalCatalogItems() {
+        val entries = libraryEntries.filter { it.source == "user" }
+        if (entries.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Local Device Links")
+                .setMessage("इस डिवाइस पर कोई local link सेव नहीं है। Online GitHub और Cloudflare items अपने-अपने source में मैनेज होते हैं।")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val labels = entries.map { "${it.title}  •  ${it.category}\nLOCAL DEVICE" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("LOCAL DEVICE — केवल इसी फोन पर")
+            .setItems(labels) { _, index -> showLocalCatalogItemActions(entries[index]) }
+            .setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun showLocalCatalogItemActions(entry: LibraryEntry) {
+        AlertDialog.Builder(this).setTitle(entry.title)
+            .setMessage("Source: Local Device\nयह कार्रवाई केवल इस डिवाइस की लाइब्रेरी पर लागू होगी।\n\n${entry.uri}")
+            .setPositiveButton("EDIT") { _, _ ->
+                val titleInput = EditText(this).apply { setText(entry.title); setSingleLine(true) }
+                val urlInput = EditText(this).apply { setText(entry.uri); setSingleLine(false); minLines = 2 }
+                val categoryInput = EditText(this).apply { setText(entry.category); setSingleLine(true) }
+                val form = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(8), dp(20), 0)
+                    addView(TextView(this@MainActivity).apply { text = "Title" }); addView(titleInput)
+                    addView(TextView(this@MainActivity).apply { text = "URL" }); addView(urlInput)
+                    addView(TextView(this@MainActivity).apply { text = "Category" }); addView(categoryInput)
+                }
+                AlertDialog.Builder(this).setTitle("Edit Local Link").setView(form)
+                    .setNegativeButton("CANCEL", null).setPositiveButton("SAVE") { _, _ ->
+                        val title = titleInput.text.toString().trim()
+                        val uri = urlInput.text.toString().trim()
+                        val category = categoryInput.text.toString().trim()
+                        if (title.isBlank() || category.isBlank() || !(uri.startsWith("https://") || uri.startsWith("http://"))) {
+                            Toast.makeText(this, "Valid title, category और HTTP/HTTPS URL जरूरी हैं।", Toast.LENGTH_LONG).show()
+                        } else {
+                            val index = libraryEntries.indexOfFirst { it.uri == entry.uri && it.source == entry.source }
+                            if (index >= 0) {
+                                libraryEntries[index] = entry.copy(title = title, uri = uri, category = category)
+                                saveLocalLibrary()
+                                Toast.makeText(this, "Local link अपडेट हो गया।", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }.show()
+            }
+            .setNegativeButton("CLOSE", null)
+            .setNeutralButton("DELETE") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Delete from Local Device?")
+                    .setMessage("'${entry.title}' को केवल इस डिवाइस की Local Library से हटाया जाएगा। Online GitHub या Cloudflare source नहीं बदलेगा।")
+                    .setNegativeButton("CANCEL", null).setPositiveButton("DELETE") { _, _ ->
+                        libraryEntries.removeAll { it.uri == entry.uri && it.source == entry.source }
+                        saveLocalLibrary()
+                        Toast.makeText(this, "केवल Local Device से हटाया गया।", Toast.LENGTH_SHORT).show()
+                    }.show()
+            }.show()
+    }
+
+    private fun showGitHubCatalogItems(source: String) {
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) {
+            Toast.makeText(this, "GitHub source management के लिए Admin login जरूरी है।", Toast.LENGTH_LONG).show()
+            showCatalogAdmin()
+            return
+        }
+        Toast.makeText(this, "GitHub source लोड हो रहा है…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val response = adminSourceRequest(endpoint, key, source)
+                val raw = response.optString("content")
+                val rows = mutableListOf<Pair<String, String>>()
+                if (source == "sports") {
+                    val root = JSONObject(raw)
+                    val items = root.optJSONArray("items") ?: JSONArray()
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i) ?: continue
+                        rows.add(item.optString("title", "Untitled") to item.optString("url"))
+                    }
+                } else {
+                    var pendingTitle = ""
+                    raw.lineSequence().forEach { line ->
+                        when {
+                            line.startsWith("#EXTINF", true) -> pendingTitle = line.substringAfterLast(',').trim().ifBlank { "Untitled" }
+                            line.isNotBlank() && !line.startsWith("#") -> {
+                                rows.add((pendingTitle.ifBlank { line.substringAfterLast('/').take(80) }) to line.trim())
+                                pendingTitle = ""
+                            }
+                        }
+                    }
+                }
+                runOnUiThread {
+                    if (rows.isEmpty()) {
+                        AlertDialog.Builder(this).setTitle("GitHub — ${source}.")
+                            .setMessage("इस source file में कोई item नहीं मिला।")
+                            .setPositiveButton("OK", null).show()
+                    } else {
+                        val labels = rows.map { "${it.first}\n${it.second}\nGITHUB: ${if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"}" }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle("GITHUB — ${source}")
+                            .setItems(labels) { _, index -> showGitHubCatalogItemActions(source, rows[index].first, rows[index].second) }
+                            .setNegativeButton("CLOSE", null).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { AlertDialog.Builder(this).setTitle("GitHub source unavailable")
+                    .setMessage(e.message ?: "Worker endpoint उपलब्ध नहीं है।")
+                    .setPositiveButton("OK", null).show() }
+            }
+        }.start()
+    }
+
+    private fun showGitHubCatalogItemActions(source: String, oldTitle: String, oldUrl: String) {
+        AlertDialog.Builder(this).setTitle(oldTitle)
+            .setMessage("Source: GitHub / ${if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"}\nयह Edit/Delete ऑनलाइन source file को बदलेगा।")
+            .setPositiveButton("EDIT") { _, _ ->
+                val titleInput = EditText(this).apply { setText(oldTitle); setSingleLine(true) }
+                val urlInput = EditText(this).apply { setText(oldUrl); setSingleLine(false); minLines = 2 }
+                val form = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
+                    addView(titleInput); addView(urlInput)
+                }
+                AlertDialog.Builder(this).setTitle("Edit GitHub Item").setView(form)
+                    .setNegativeButton("CANCEL", null).setPositiveButton("SAVE") { _, _ ->
+                        mutateGitHubCatalogItem(source, oldTitle, oldUrl, titleInput.text.toString().trim(), urlInput.text.toString().trim(), false)
+                    }.show()
+            }
+            .setNegativeButton("CANCEL", null)
+            .setNeutralButton("DELETE") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Delete from GitHub?")
+                    .setMessage("'$oldTitle' को GitHub की ${if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"} file से हटाया जाएगा। यह ऑनलाइन कैटलॉग को प्रभावित करेगा।")
+                    .setNegativeButton("CANCEL", null).setPositiveButton("DELETE") { _, _ ->
+                        mutateGitHubCatalogItem(source, oldTitle, oldUrl, "", "", true)
+                    }.show()
+            }.show()
+    }
+
+    private fun mutateGitHubCatalogItem(source: String, oldTitle: String, oldUrl: String, newTitle: String, newUrl: String, delete: Boolean) {
+        if (!delete && (newTitle.isBlank() || !(newUrl.startsWith("https://") || newUrl.startsWith("http://")))) {
+            Toast.makeText(this, "Valid title और HTTP/HTTPS URL जरूरी हैं।", Toast.LENGTH_LONG).show()
+            return
+        }
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) { showCatalogAdmin(); return }
+        Thread {
+            try {
+                val raw = adminSourceRequest(endpoint, key, source).optString("content")
+                val updated = if (source == "sports") {
+                    val root = JSONObject(raw)
+                    val items = root.optJSONArray("items") ?: JSONArray()
+                    val next = JSONArray()
+                    var found = false
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i) ?: continue
+                        if (!found && item.optString("url") == oldUrl) {
+                            found = true
+                            if (!delete) next.put(item.put("title", newTitle).put("url", newUrl))
+                        } else next.put(item)
+                    }
+                    if (!found) throw IllegalStateException("यह item अब sports.json में मौजूद नहीं है।")
+                    root.put("version", root.optInt("version", 1) + 1).put("items", next).toString(2)
+                } else {
+                    val lines = raw.lines().toMutableList()
+                    val next = mutableListOf<String>()
+                    var i = 0
+                    var found = false
+                    while (i < lines.size) {
+                        val line = lines[i]
+                        if (!found && line.trim() == oldUrl) {
+                            found = true
+                            if (!delete) {
+                                val previous = next.lastOrNull()?.takeIf { it.startsWith("#EXTINF", true) }
+                                if (previous != null) next[next.lastIndex] = "#EXTINF:-1,$newTitle"
+                                else next.add("#EXTINF:-1,$newTitle")
+                                next.add(newUrl)
+                            }
+                            i++
+                        } else { next.add(line); i++ }
+                    }
+                    if (!found) throw IllegalStateException("यह URL source playlist में नहीं मिला।")
+                    next.joinToString("\n").trimEnd() + "\n"
+                }
+                val saved = adminSourceRequest(endpoint, key, source, updated)
+                runOnUiThread {
+                    Toast.makeText(this, if (delete) "GitHub source से हटाया गया।" else "GitHub source अपडेट हुआ।", Toast.LENGTH_LONG).show()
+                    showGitHubCatalogItems(source)
+                }
+            } catch (e: Exception) {
+                runOnUiThread { AlertDialog.Builder(this).setTitle("GitHub update failed")
+                    .setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() }
+            }
+        }.start()
+    }
+
     // Owner-only catalog editor. The admin endpoint and key are entered at runtime;
     // no privileged credentials are bundled in the APK.
     private data class AdminCatalogItem(val categoryId: String, val data: JSONObject)
 
-    private fun showCatalogAdmin() {
+    private fun showCatalogAdmin(prefill: JSONObject? = null) {
         val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
         val endpoint = prefs.getString("endpoint", "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev/v1/admin/catalog").orEmpty()
         val savedKey = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
-        if (savedKey != null && endpoint.isNotBlank()) { loadAdminCatalog(endpoint, savedKey); return }
+        if (savedKey != null && endpoint.isNotBlank()) { loadAdminCatalog(endpoint, savedKey, prefill); return }
         val endpointInput = EditText(this).apply { hint = "https://your-admin-worker.workers.dev/v1/admin/catalog"; setText(endpoint); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
         val keyInput = EditText(this).apply { hint = "Admin API Key"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
         val form = LinearLayout(this).apply {
@@ -512,7 +820,7 @@ class MainActivity : AppCompatActivity() {
                 Thread { try {
                     val response=adminRequest(ep,key,"GET"); val catalog=response.optJSONObject("catalog") ?: throw IllegalStateException("Worker returned no catalog.")
                     val encrypted=encryptAdminKey(key)
-                    runOnUiThread { prefs.edit().putString("endpoint",ep).putString("encrypted_admin_key",encrypted).apply(); showAdminCatalogEditor(ep,key,catalog); Toast.makeText(this,"Admin login saved on this device.",Toast.LENGTH_SHORT).show() }
+                    runOnUiThread { prefs.edit().putString("endpoint",ep).putString("encrypted_admin_key",encrypted).apply(); showAdminCatalogEditor(ep,key,catalog,prefill); Toast.makeText(this,"Admin login saved on this device.",Toast.LENGTH_SHORT).show() }
                 } catch(e:Exception) { runOnUiThread { AlertDialog.Builder(this).setTitle("Admin login failed").setMessage(e.message ?: "Unknown error").setPositiveButton("OK",null).show() } } }.start()
             } }
         }.show()
@@ -575,6 +883,69 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun adminSourceRequest(endpoint: String, key: String, source: String, content: String? = null): JSONObject {
+        require(source in setOf("sports", "iptv", "extra-iptv")) { "Unsupported GitHub catalog source." }
+        val base = endpoint.substringBefore("/v1/admin/catalog").trimEnd('/')
+        require(base.startsWith("https://")) { "Admin API must use HTTPS." }
+        val connection = (URL("$base/v1/admin/source/$source").openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            requestMethod = if (content == null) "GET" else "PUT"
+            connectTimeout = 15000
+            readTimeout = 25000
+            setRequestProperty("Authorization", "Bearer $key")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Cache-Control", "no-store")
+            if (content != null) { doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8") }
+        }
+        try {
+            if (content != null) connection.outputStream.use {
+                it.write(JSONObject().put("content", content).toString().toByteArray(Charsets.UTF_8))
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val result = if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            if (code !in 200..299) throw java.io.IOException(result.optString("error").ifBlank { "GitHub catalog API HTTP $code" })
+            return result
+        } finally { connection.disconnect() }
+    }
+
+    private fun publishGitHubLink(category: String, title: String, url: String) {
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) {
+            Toast.makeText(this, "GitHub Publish के लिए पहले Admin Catalog में लॉगिन करें।", Toast.LENGTH_LONG).show()
+            showCatalogAdmin()
+            return
+        }
+        Thread {
+            try {
+                val source = if (category == "Live Sports") "sports" else "iptv"
+                val current = adminSourceRequest(endpoint, key, source)
+                val old = current.optString("content")
+                val updated = if (source == "sports") {
+                    val root = JSONObject(old)
+                    val items = root.optJSONArray("items") ?: JSONArray()
+                    val duplicate = (0 until items.length()).any { i -> items.optJSONObject(i)?.optString("url") == url }
+                    if (!duplicate) items.put(JSONObject().put("title", title).put("url", url).put("category", "Live Sports"))
+                    root.put("version", root.optInt("version", 1) + 1).put("items", items).toString(2)
+                } else {
+                    if (old.contains(url)) old else old.trimEnd() + "\n#EXTINF:-1," + title.replace("\n", " ") + "\n" + url + "\n"
+                }
+                if (updated == old) throw IllegalStateException("यह लिंक पहले से GitHub कैटलॉग में मौजूद है।")
+                val saved = adminSourceRequest(endpoint, key, source, updated)
+                runOnUiThread {
+                    Toast.makeText(this, "GitHub पर प्रकाशित: " + saved.optString("path"), Toast.LENGTH_LONG).show()
+                    if (category == "Live Sports") refreshOnlineLiveSports(force = true)
+                    else refreshOnlineIptvPlaylist(force = true)
+                }
+            } catch (e: Exception) {
+                runOnUiThread { AlertDialog.Builder(this).setTitle("GitHub Publish असफल").setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() }
+            }
+        }.start()
+    }
+
     private fun privatePlaybackAdminRequest(endpoint: String, key: String, id: String, payload: JSONObject) {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,120}"))) { "Invalid playback configuration ID." }
         val base = endpoint.substringBefore("/v1/admin/catalog").trimEnd('/')
@@ -601,13 +972,13 @@ class MainActivity : AppCompatActivity() {
         } finally { connection.disconnect() }
     }
 
-    private fun loadAdminCatalog(endpoint: String, key: String) {
+    private fun loadAdminCatalog(endpoint: String, key: String, prefill: JSONObject? = null) {
         Toast.makeText(this, "Connecting to secure catalog...", Toast.LENGTH_SHORT).show()
         Thread {
             try {
                 val response = adminRequest(endpoint, key, "GET")
                 val catalog = response.optJSONObject("catalog") ?: throw IllegalStateException("Worker returned no catalog.")
-                runOnUiThread { showAdminCatalogEditor(endpoint, key, catalog) }
+                runOnUiThread { showAdminCatalogEditor(endpoint, key, catalog, prefill) }
             } catch (e: Exception) {
                 runOnUiThread { AlertDialog.Builder(this).setTitle("Admin connection failed")
                     .setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() }
@@ -615,7 +986,7 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun showAdminCatalogEditor(endpoint: String, key: String, catalog: JSONObject) {
+    private fun showAdminCatalogEditor(endpoint: String, key: String, catalog: JSONObject, prefill: JSONObject? = null) {
         val categories = catalog.optJSONArray("categories") ?: JSONArray()
         val categoryLabels = arrayOf("Movies", "Live TV & Sports", "Series")
         val categoryIds = arrayOf("movies", "videos", "series")
@@ -650,7 +1021,8 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("CLOSE", null)
                 .show()
         }
-        refreshList()
+        if (prefill != null) showAdminItemForm(endpoint, key, catalog, categories, null, ::refreshList, prefill)
+        else refreshList()
     }
 
     private fun showAdminItemActions(
@@ -687,20 +1059,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAdminItemForm(
         endpoint: String, key: String, catalog: JSONObject, categories: JSONArray,
-        editing: Pair<String, JSONObject>?, refresh: () -> Unit
+        editing: Pair<String, JSONObject>?, refresh: () -> Unit, prefill: JSONObject? = null
     ) {
-        val title = EditText(this).apply { hint = "Title"; setText(editing?.second?.optString("title") ?: "") }
+        val title = EditText(this).apply { hint = "Title"; setText(prefill?.optString("title")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("title").orEmpty()) }
         val fullPackage = EditText(this).apply {
             hint = "Paste complete NOVA_PLAYBACK_V1 package here (optional)"
             minLines = 3
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setText(prefill?.optString("package").orEmpty())
         }
         val stream = EditText(this).apply {
             hint = "Stream URL (https://...)"
-            setText(editing?.second?.let { it.optString("streamUrl").ifBlank { it.optString("url") } } ?: "")
+            setText(prefill?.optString("streamUrl")?.takeIf { it.isNotBlank() } ?: editing?.second?.let { it.optString("streamUrl").ifBlank { it.optString("url") } }.orEmpty())
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
-        val poster = EditText(this).apply { hint = "Poster image URL (optional — paste manually if link has no image)"; setText(editing?.second?.optString("posterUrl") ?: "") }
+        val poster = EditText(this).apply { hint = "Poster image URL (optional — paste manually if link has no image)"; setText(prefill?.optString("posterUrl")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("posterUrl").orEmpty()) }
         val metadataStatus = TextView(this).apply {
             text = "Stream/page link से उपलब्ध title, poster और description अपने-आप लाने की कोशिश करें। बाकी जानकारी manually भर सकते हैं।"
             setTextColor(0xFFB8C0CC.toInt())
@@ -709,10 +1082,10 @@ class MainActivity : AppCompatActivity() {
         val category = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabelsForAdmin())
         }
-        category.setSelection(when (editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 })
+        category.setSelection(when (prefill?.optString("category") ?: editing?.first) { "movies" -> 0; "videos" -> 1; "series" -> 2; else -> 0 })
         val description = EditText(this).apply {
             hint = "Description / synopsis (optional)"
-            setText(editing?.second?.optString("description") ?: "")
+            setText(prefill?.optString("description")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("description").orEmpty())
             minLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
@@ -788,17 +1161,17 @@ class MainActivity : AppCompatActivity() {
         }
         val mimeType = EditText(this).apply {
             hint = "MIME type (optional, e.g. application/dash+xml)"
-            setText(editing?.second?.optString("mimeType") ?: "")
+            setText(prefill?.optString("mimeType")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("mimeType").orEmpty())
         }
         val headersJson = EditText(this).apply {
             hint = "Request headers JSON (optional)"
-            setText(editing?.second?.optJSONObject("headers")?.toString() ?: "")
+            setText(prefill?.optJSONObject("headers")?.toString(2) ?: editing?.second?.optJSONObject("headers")?.toString().orEmpty())
             minLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
         val drmJson = EditText(this).apply {
             hint = "DRM config JSON (license-server settings only; no keys)"
-            setText(editing?.second?.optJSONObject("drm")?.toString() ?: "")
+            setText(prefill?.optJSONObject("drm")?.toString(2) ?: editing?.second?.optJSONObject("drm")?.toString().orEmpty())
             minLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
@@ -1150,6 +1523,24 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) updatePictureInPictureParams()
+        val spinner = findViewById<Spinner?>(R.id.home_provider_spinner) ?: return
+        homeSearchExecutor.execute {
+            val names = runCatching {
+                ExtensionRuntime.loadInstalled(applicationContext)
+                ExtensionRuntime.providerNames()
+            }.getOrDefault(emptyList())
+            homeProviderNames = names.distinct().sorted()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val choices = listOf("All Providers") + homeProviderNames
+                val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
+                    it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                }
+                spinner.adapter = adapter
+                val selected = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+                spinner.setSelection(choices.indexOf(selected).takeIf { it >= 0 } ?: 0, false)
+            }
+        }
     }
 
     private fun showBrandSplash() {
@@ -1521,6 +1912,13 @@ class MainActivity : AppCompatActivity() {
         val category = Spinner(this)
         val categories = listOf("Live Sports", "Movies", "Series", "IPTV")
         category.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, categories)
+        val destination = Spinner(this)
+        val destinations = listOf("इस डिवाइस में सेव करें", "GitHub ऑनलाइन कैटलॉग में Publish करें", "Cloudflare Admin Catalog में Publish करें")
+        destination.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, destinations)
+        val destinationHint = TextView(this).apply {
+            text = "GitHub: Live Sports → sports.json, IPTV → iptv.m3u. Movies/Series के लिए Cloudflare Admin Catalog चुनें।"
+            textSize = 12f; setTextColor(0xFFD9C6E8.toInt()); setPadding(0, dp(4), 0, dp(4))
+        }
         val seriesInput = EditText(this).apply { hint = "Series का नाम"; setSingleLine(true) }
         val seasonInput = EditText(this).apply { hint = "Season (जैसे Season 1)"; setSingleLine(true) }
         val episodeInput = EditText(this).apply { hint = "Episode नंबर"; inputType = InputType.TYPE_CLASS_NUMBER; setSingleLine(true) }
@@ -1539,6 +1937,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f; setTextColor(0xFFD9C6E8.toInt()); setPadding(0, dp(6), 0, dp(6))
         }
         box.addView(linkInput); box.addView(detectButton); box.addView(titleInput); box.addView(category)
+        box.addView(destination); box.addView(destinationHint)
         box.addView(seriesInput); box.addView(seasonInput); box.addView(episodeInput); box.addView(previewStatus)
         updateSeriesFields()
         detectButton.setOnClickListener {
@@ -1595,8 +1994,28 @@ class MainActivity : AppCompatActivity() {
                             episodeInput.error = "Episode नंबर डालें"
                             return@setOnClickListener
                         }
-                        addLibraryEntry(LibraryEntry(title, link, selectedCategory, isPlaylist, titleInput.tag as? String ?: "", "Other", "user", seriesName, seasonName, episodeNumber))
-                        dialog.dismiss()
+                        when (destination.selectedItemPosition) {
+                            1 -> {
+                                if (selectedCategory !in listOf("Live Sports", "IPTV")) {
+                                    Toast.makeText(this, "GitHub sports.json और IPTV playlist के लिए है। Movies/Series हेतु Cloudflare चुनें।", Toast.LENGTH_LONG).show()
+                                    return@setOnClickListener
+                                }
+                                if (isPackage) { linkInput.error = "GitHub public playlists में NOVA package नहीं भेजा जा सकता।"; return@setOnClickListener }
+                                dialog.dismiss()
+                                publishGitHubLink(selectedCategory, title, parsed.manifestUrl)
+                            }
+                            2 -> {
+                                dialog.dismiss()
+                                val prefill = JSONObject().put("title", title).put("streamUrl", parsed.manifestUrl)
+                                    .put("category", when (selectedCategory) { "Movies" -> "movies"; "Series" -> "series"; else -> "videos" })
+                                    .put("posterUrl", titleInput.tag as? String ?: "")
+                                showCatalogAdmin(prefill)
+                            }
+                            else -> {
+                                addLibraryEntry(LibraryEntry(title, link, selectedCategory, isPlaylist, titleInput.tag as? String ?: "", "Other", "user", seriesName, seasonName, episodeNumber))
+                                dialog.dismiss()
+                            }
+                        }
                     }
                 }
                 dialog.show()
@@ -2186,14 +2605,50 @@ class MainActivity : AppCompatActivity() {
     private fun installHomeSearch() {
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val searchBox = findViewById<EditText>(R.id.home_search_box)
+        val providerSpinner = findViewById<Spinner>(R.id.home_provider_spinner)
         val results = findViewById<LinearLayout>(R.id.home_search_results)
         val handler = android.os.Handler(mainLooper)
         var pending: Runnable? = null
+        var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+
+        fun updateProviderChoices(names: List<String>) {
+            homeProviderNames = names.distinct().sorted()
+            val choices = listOf("All Providers") + homeProviderNames
+            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
+                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            providerSpinner.adapter = adapter
+            if (selectedProvider !in choices) selectedProvider = "All Providers"
+            providerSpinner.setSelection(choices.indexOf(selectedProvider).coerceAtLeast(0), false)
+            homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
+        }
+
+        providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedProvider = parent?.getItemAtPosition(position)?.toString() ?: "All Providers"
+                homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
+                searchBox.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { query ->
+                    searchBox.setText(query)
+                    searchBox.setSelection(query.length)
+                }
+            }
+        }
+
+        homeSearchExecutor.execute {
+            runCatching {
+                ExtensionRuntime.loadInstalled(applicationContext)
+                ExtensionRuntime.providerNames()
+            }.onSuccess { names -> runOnUiThread { updateProviderChoices(names) } }
+                .onFailure { android.util.Log.w("UltimateHomeSearch", "Provider list unavailable", it) }
+        }
+
         searchBox.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 pending?.let { handler.removeCallbacks(it) }
                 val query = s?.toString()?.trim().orEmpty()
+                val generation = ++homeSearchGeneration
                 val task = Runnable {
                     results.removeAllViews()
                     if (query.isBlank()) {
@@ -2201,48 +2656,173 @@ class MainActivity : AppCompatActivity() {
                         return@Runnable
                     }
                     val normalized = query.lowercase()
-                    val matches = libraryEntries.filter { entry ->
+                    val localMatches = libraryEntries.filter { entry ->
                         val searchable = listOf(entry.title, entry.category, entry.language, entry.seriesName, entry.seasonName).joinToString(" ").lowercase()
                         searchable.contains(normalized) ||
                             (normalized in listOf("cricket", "क्रिकेट") && listOf("sport", "cricket", "live").any { searchable.contains(it) }) ||
                             (normalized in listOf("live tv", "livetv", "टीवी") && entry.category.startsWith("IPTV: ")) ||
                             (normalized in listOf("रामायण", "ramayan", "ramayana") && listOf("ram", "ramayan", "myth", "devotional", "bhakti").any { searchable.contains(it) })
                     }.distinctBy { it.uri }.take(15)
-                    if (matches.isEmpty()) {
+
+                    fun addResult(title: String, detail: String, onClick: () -> Unit) {
                         results.addView(TextView(this@MainActivity).apply {
-                            text = "कोई संबंधित चैनल या वीडियो नहीं मिला"
-                            setTextColor(0xFFD9C6E8.toInt())
-                            setPadding(dp(14), dp(12), dp(14), dp(12))
-                        })
-                    } else {
-                        matches.forEach { entry ->
-                            results.addView(TextView(this@MainActivity).apply {
-                                text = "▶  ${entry.title}\n     ${entry.category.removePrefix("IPTV: ")}"
-                                textSize = 14f
-                                setTextColor(0xFFFFFFFF.toInt())
-                                setPadding(dp(14), dp(10), dp(14), dp(10))
-                                setBackgroundColor(0xFF1C2634.toInt())
-                                isClickable = true
-                                setOnClickListener {
-                                    results.visibility = View.GONE
-                                    searchBox.clearFocus()
-                                    ensurePlayerAttachedToHome()
-                                    try {
-                                        setPlayerOnlyVisible(true)
-                                        play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
-                                    } catch (e: Exception) {
-                                        Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+                            text = "▶  $title\n     $detail"
+                            textSize = 14f
+                            setTextColor(0xFFFFFFFF.toInt())
+                            setPadding(dp(14), dp(10), dp(14), dp(10))
+                            setBackgroundColor(0xFF1C2634.toInt())
+                            isClickable = true
+                            setOnClickListener { onClick() }
+                        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+                    }
+
+                    localMatches.forEach { entry ->
+                        addResult(entry.title, "Local · ${entry.category.removePrefix("IPTV: ")}") {
+                            results.visibility = View.GONE
+                            searchBox.clearFocus()
+                            ensurePlayerAttachedToHome()
+                            runCatching {
+                                setPlayerOnlyVisible(true)
+                                play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
+                            }.onFailure { Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show() }
                         }
                     }
                     results.visibility = View.VISIBLE
+                    val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
+                    if (providers.isEmpty()) {
+                        if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                            text = "कोई लोकल परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
+                            setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                        })
+                        return@Runnable
+                    }
+                    results.addView(TextView(this@MainActivity).apply {
+                        text = "CloudStream providers खोजे जा रहे हैं…"
+                        setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(8), dp(14), dp(8))
+                    })
+                    homeSearchExecutor.execute {
+                        runHomeSuspend({ searchHomeProviders(providers, query) }) { searchResult ->
+                            runOnUiThread {
+                                if (generation != homeSearchGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                                val loading = (0 until results.childCount).map { results.getChildAt(it) }
+                                    .firstOrNull { (it as? TextView)?.text?.toString()?.contains("खोजे जा रहे हैं") == true }
+                                loading?.let { results.removeView(it) }
+                                searchResult.onSuccess { (providerResults, failures) ->
+                                    providerResults.distinctBy { it.providerName + "|" + it.url }.take(30).forEach { item ->
+                                        addResult(item.title, "${item.providerName} · ${item.mediaType ?: "Media"}") {
+                                            results.visibility = View.GONE
+                                            searchBox.clearFocus()
+                                            resolveHomeProviderResult(item)
+                                        }
+                                    }
+                                    if (providerResults.isEmpty() && localMatches.isEmpty()) {
+                                        results.addView(TextView(this@MainActivity).apply {
+                                            text = if (failures.isNotEmpty()) "Provider खोज पूरी नहीं हो सकी। Extensions & Providers में provider status जाँचें।" else "कोई संबंधित चैनल या वीडियो नहीं मिला।"
+                                            setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                                        })
+                                    } else if (failures.isNotEmpty()) {
+                                        results.addView(TextView(this@MainActivity).apply {
+                                            text = "${failures.size} provider(s) से परिणाम नहीं मिले।"
+                                            setTextColor(0xFFB8C0CC.toInt()); setPadding(dp(14), dp(8), dp(14), dp(8))
+                                        })
+                                    }
+                                }.onFailure { error ->
+                                    if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                                        text = "Provider search error: ${error.message ?: error.javaClass.simpleName}"
+                                        setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                                    })
+                                }
+                            }
+                        }
+                    }
                 }
                 pending = task
-                handler.postDelayed(task, 160)
+                handler.postDelayed(task, 450)
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+    }
+
+    private suspend fun searchHomeProviders(
+        providers: List<String>,
+        query: String
+    ): Pair<List<ExtensionRuntime.ProviderSearchResult>, List<String>> {
+        val results = mutableListOf<ExtensionRuntime.ProviderSearchResult>()
+        val failures = mutableListOf<String>()
+        providers.forEach { provider ->
+            try {
+                results.addAll(ExtensionRuntime.search(provider, query))
+            } catch (error: Throwable) {
+                failures.add(provider)
+                android.util.Log.w("UltimateHomeSearch", "Search failed for $provider", error)
+            }
+        }
+        return results to failures
+    }
+
+    private fun <T> runHomeSuspend(block: suspend () -> T, callback: (Result<T>) -> Unit) {
+        block.startCoroutine(object : Continuation<T> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(result: Result<T>) { callback(result) }
+        })
+    }
+
+    private fun resolveHomeProviderResult(item: ExtensionRuntime.ProviderSearchResult) {
+        Toast.makeText(this, "Resolving ${item.title} · ${item.providerName}", Toast.LENGTH_SHORT).show()
+        homeSearchExecutor.execute {
+            runHomeSuspend({ ExtensionRuntime.resolve(item.providerName, item.url) }) { result ->
+                runOnUiThread {
+                    result.onFailure {
+                        AlertDialog.Builder(this).setTitle("Source resolution failed")
+                            .setMessage(it.message ?: it.javaClass.simpleName).setPositiveButton("OK", null).show()
+                    }.onSuccess { streams ->
+                        if (streams.isEmpty()) {
+                            AlertDialog.Builder(this).setTitle("No playable streams")
+                                .setMessage("इस provider ने इस title के लिए कोई playable link नहीं दिया।")
+                                .setPositiveButton("OK", null).show()
+                        } else {
+                            val labels = streams.map { stream ->
+                                listOf(stream.sourceName, stream.quality?.let { "${it}p" }, stream.streamType)
+                                    .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+                            }.toTypedArray()
+                            AlertDialog.Builder(this).setTitle(item.title)
+                                .setItems(labels) { _, index -> playHomeResolvedStream(item.title, streams[index]) }
+                                .setNegativeButton("CLOSE", null).show()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun playHomeResolvedStream(title: String, stream: ExtensionRuntime.ResolvedStream) {
+        val headers = JSONObject()
+        stream.headers.forEach { (key, value) -> headers.put(key, value) }
+        stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
+        val drm = JSONObject()
+        stream.drmUuid?.let { drm.put("uuid", it) }
+        stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
+        stream.drmKid?.let { drm.put("kid", it) }
+        stream.drmKey?.let { drm.put("key", it) }
+        stream.drmKeyType?.let { drm.put("kty", it) }
+        val subtitleArray = JSONArray()
+        stream.subtitles.forEach { subtitle ->
+            subtitleArray.put(JSONObject().put("language", subtitle.language).put("url", subtitle.url))
+        }
+        val mime = when (stream.streamType?.uppercase()) {
+            "M3U8" -> "application/x-mpegURL"
+            "DASH" -> "application/dash+xml"
+            else -> null
+        }
+        startActivity(android.content.Intent(this, MainActivity::class.java).apply {
+            action = "com.manutech.universalstreamplayer.PLAY_STREAM"
+            putExtra("media_url", stream.url)
+            putExtra("media_title", title)
+            putExtra("media_mime", mime)
+            putExtra("media_referer", stream.referer)
+            putExtra("media_headers", headers.toString())
+            if (subtitleArray.length() > 0) putExtra("media_subtitles", subtitleArray.toString())
+            if (stream.drmUuid != null) putExtra("universal_player_drm", drm.toString())
         })
     }
 
@@ -2680,9 +3260,12 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
         } else emptyList()
+        val hiddenPrefs = getSharedPreferences("catalog_hidden_entries", MODE_PRIVATE)
+        val hiddenIds = hiddenPrefs.getStringSet("remote_ids", emptySet()).orEmpty()
+        val hiddenUris = hiddenPrefs.getStringSet("hidden_uris", emptySet()).orEmpty()
         val entries = (catalogEntries + legacySportsEntries).distinctBy {
             (it.title.trim().lowercase() + "|" + it.playbackValue.trim())
-        }
+        }.filterNot { it.id in hiddenIds || it.playbackValue in hiddenUris }
         val dialog = Dialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2788,6 +3371,26 @@ class MainActivity : AppCompatActivity() {
                     text = details; textSize = 10f; setTextColor(0xFF9EADBF.toInt())
                     setPadding(dp(3), dp(3), dp(3), 0)
                 })
+                val manage = Button(this).apply {
+                    text = "MANAGE  ·  DELETE"
+                    isAllCaps = false
+                    textSize = 11f
+                    setOnClickListener {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Manage link")
+                            .setMessage(entry.title + "\\n\\nयह लिंक इस डिवाइस की Home सूची से हटेगा। GitHub/online source में मूल entry नहीं बदलेगी।")
+                            .setNegativeButton("CANCEL", null)
+                            .setPositiveButton("DELETE") { _, _ ->
+                                hiddenPrefs.edit().putStringSet("remote_ids", HashSet(hiddenIds + entry.id))
+                                    .putStringSet("hidden_uris", HashSet(hiddenUris + entry.playbackValue)).apply()
+                                libraryEntries.removeAll { it.uri == entry.playbackValue }
+                                saveLocalLibrary()
+                                dialog.dismiss()
+                                showRemoteMediaGrid(category)
+                            }.show()
+                    }
+                }
+                card.addView(manage, LinearLayout.LayoutParams(-1, dp(38)))
                 val params = android.widget.GridLayout.LayoutParams().apply {
                     width = cardWidth; height = -2
                     setMargins(dp(3), dp(3), dp(3), dp(8))
@@ -3819,7 +4422,8 @@ class MainActivity : AppCompatActivity() {
         mpdInspectionComplete: Boolean = false,
         incomingDrmInfo: IncomingDrmInfo? = null,
         playbackGeneration: Int? = null,
-        allowSavedLicenseFallback: Boolean = false
+        allowSavedLicenseFallback: Boolean = false,
+        externalSubtitles: List<MediaItem.SubtitleConfiguration> = emptyList()
     ) {
         val activeGeneration = playbackGeneration ?: synchronized(this) {
             playbackRequestGeneration++
@@ -3842,7 +4446,7 @@ class MainActivity : AppCompatActivity() {
                 val drmInfo = inspectMpdDrm(uri.toString(), requestHeaders)
                 runOnUiThread {
                     if (activeGeneration != playbackRequestGeneration || isFinishing || isDestroyed) return@runOnUiThread
-                    play(uri, mimeOverride, requestHeaders, clearKeyValue, displayTitle, drmInfo, true, incomingDrmInfo, activeGeneration, allowSavedLicenseFallback)
+                    play(uri, mimeOverride, requestHeaders, clearKeyValue, displayTitle, drmInfo, true, incomingDrmInfo, activeGeneration, allowSavedLicenseFallback, externalSubtitles)
                 }
             }.start()
             return
@@ -3896,6 +4500,7 @@ class MainActivity : AppCompatActivity() {
         val item = MediaItem.Builder().setUri(uri)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(resolvedTitle).build()).apply {
             if (mime != null) setMimeType(mime)
+            if (externalSubtitles.isNotEmpty()) setSubtitleConfigurations(externalSubtitles)
             val uuid = if (inlineClearKey != null) null else selectedDrmUuid
             val license = selectedLicenseUrl
             if (uuid != null && !license.isNullOrBlank()) {

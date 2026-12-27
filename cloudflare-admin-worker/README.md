@@ -16,12 +16,15 @@ Deploy `worker.js` as a separate Worker (do not replace the existing `universal-
 ## API
 
 - `GET /v1/admin/catalog` — returns the current JSON catalog.
-- `PUT /v1/admin/catalog` — validates and publishes a complete schemaVersion 1 catalog.
+- `PUT /v1/admin/catalog` — validates and publishes a complete schemaVersion 1 media catalog.
+- `GET /v1/admin/source/sports` and `PUT /v1/admin/source/sports` — read and publish `sports.json`.
+- `GET /v1/admin/source/iptv` and `PUT /v1/admin/source/iptv` — read and publish `iptv.m3u`.
+- `GET /v1/admin/source/extra-iptv` and `PUT /v1/admin/source/extra-iptv` — read and publish `extra-iptv.m3u`.
 - `PUT /v1/admin/playback/:id` — encrypts and stores a private playback package.
 - `GET /v1/playback/:id` — decrypts and returns a package only after `Authorization: Bearer <ADMIN_API_KEY>` succeeds.
 - All catalog and private playback operations require `Authorization: Bearer <ADMIN_API_KEY>`. Never expose this key in a public APK or public repository.
 
-The Worker preserves the existing three category IDs: `movies`, `videos`, and `series`. Items require `id`, `title`, and an HTTP(S) stream URL in `streamUrl`, `url`, or `uri`. Existing optional playback metadata fields are retained when supplied.
+The source routes are allow-listed to the three GitHub files above. Sports writes validate the JSON `items[]` structure and HTTP(S) URLs; playlist writes require `#EXTM3U`. The Android Admin app uses the same runtime-entered Admin API key and this Worker keeps the GitHub token server-side. The Worker preserves the existing three category IDs: `movies`, `videos`, and `series`. Items require `id`, `title`, and an HTTP(S) stream URL in `streamUrl`, `url`, or `uri`. Existing optional playback metadata fields are retained when supplied.
 
 ## Security and rollout
 
