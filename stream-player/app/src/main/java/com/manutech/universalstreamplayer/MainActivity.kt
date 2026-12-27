@@ -162,6 +162,7 @@ class MainActivity : AppCompatActivity() {
         playerContainer = findViewById(R.id.player_container)
         pv = findViewById(R.id.player_view)
         installManualActionBar()
+        manualActionBar?.visibility = View.GONE
         applySavedPlayerLanguageDefaults()
         pv.controllerShowTimeoutMs = 2500
         pv.setControllerHideOnTouch(true)
