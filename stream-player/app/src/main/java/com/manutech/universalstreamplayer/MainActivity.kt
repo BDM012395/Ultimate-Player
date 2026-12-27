@@ -4091,7 +4091,20 @@ class MainActivity : AppCompatActivity() {
                 manualRecordingConnection = null
             }
         }
-        fun resolve(base: String, reference: String): String = URL(URL(base), reference.trim()).toString()
+        fun resolve(base: String, reference: String): String {
+            val ref = reference.trim()
+            val resolved = URL(URL(base), ref)
+            // Some live HLS CDNs put a signed token on the playlist URL but
+            // publish segment names without repeating the query string.
+            // Carry that token to relative segment/init/variant URLs only.
+            val isAbsolute = ref.startsWith("http://", true) || ref.startsWith("https://", true)
+            val baseQuery = URL(base).query
+            if (!isAbsolute && !ref.contains("?") && resolved.query == null && !baseQuery.isNullOrBlank()) {
+                return URL(resolved.protocol, resolved.host, resolved.port,
+                    resolved.file + "?" + baseQuery).toString()
+            }
+            return resolved.toString()
+        }
 
         var playlistUrl = masterUri.toString()
         var playlist = fetchPlaylist(playlistUrl)
@@ -4161,24 +4174,41 @@ class MainActivity : AppCompatActivity() {
                 if (!manualRecordingActive) break
                 val segmentUrl = resolve(playlistUrl, reference)
                 if (!seenSegments.add(segmentUrl)) continue
-                val connection = openManualRecordingConnection(segmentUrl)
-                try {
-                    val response = connection.responseCode
-                    if (response !in 200..299) throw java.io.IOException("HLS segment HTTP $response")
-                    connection.inputStream.use { input ->
-                        java.io.FileOutputStream(file, true).use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (manualRecordingActive) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                if (count > 0) output.write(buffer, 0, count)
+                var segmentSaved = false
+                var lastResponse = -1
+                // Live CDNs can briefly advertise a segment before every edge has it.
+                // Retry once; a still-missing live segment is skipped so recording
+                // can continue with the next playlist refresh instead of terminating.
+                repeat(2) { attempt ->
+                    if (segmentSaved) return@repeat
+                    val connection = openManualRecordingConnection(segmentUrl)
+                    try {
+                        val response = connection.responseCode
+                        lastResponse = response
+                        if (response in 200..299) {
+                            connection.inputStream.use { input ->
+                                java.io.FileOutputStream(file, true).use { output ->
+                                    val buffer = ByteArray(64 * 1024)
+                                    while (manualRecordingActive) {
+                                        val count = input.read(buffer)
+                                        if (count < 0) break
+                                        if (count > 0) output.write(buffer, 0, count)
+                                    }
+                                    output.flush()
+                                }
                             }
-                            output.flush()
+                            segmentSaved = true
+                        } else if (response != 404 || playlist.contains("#EXT-X-ENDLIST", true)) {
+                            throw java.io.IOException("HLS segment HTTP $response")
                         }
+                    } finally {
+                        connection.disconnect()
+                        manualRecordingConnection = null
                     }
-                } finally {
-                    connection.disconnect()
-                    manualRecordingConnection = null
+                    if (!segmentSaved && attempt == 0 && manualRecordingActive) Thread.sleep(1200L)
+                }
+                if (!segmentSaved && lastResponse == 404 && playlist.contains("#EXT-X-ENDLIST", true)) {
+                    throw java.io.IOException("HLS segment HTTP 404")
                 }
             }
 
