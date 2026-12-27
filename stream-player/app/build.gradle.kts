@@ -65,4 +65,7 @@ dependencies {
     // Use the Android target, not the plain JVM target: it supplies the real
     // Android Context bridge required by CloudStream-compatible providers.
     implementation("com.lagradost.api:library-android:1.0.1")
+    // Match CloudStream's Android runtime support for NewPipe NIO and legacy TLS.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    implementation("org.conscrypt:conscrypt-android:2.5.2")
 }
