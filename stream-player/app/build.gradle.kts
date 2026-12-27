@@ -17,10 +17,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
     val novaKeystorePath = System.getenv("NOVA_KEYSTORE_PATH")
     val novaKeystorePassword = System.getenv("NOVA_KEYSTORE_PASSWORD")
     val novaKeyAlias = System.getenv("NOVA_KEY_ALIAS")
     val novaKeyPassword = System.getenv("NOVA_KEY_PASSWORD")
+
     if (!novaKeystorePath.isNullOrBlank() && !novaKeystorePassword.isNullOrBlank() &&
         !novaKeyAlias.isNullOrBlank() && !novaKeyPassword.isNullOrBlank()
     ) {
@@ -33,7 +35,19 @@ android {
             }
         }
         buildTypes {
-            getByName("debug") { signingConfig = signingConfigs.getByName("novaStable") }
+            getByName("debug") {
+                signingConfig = signingConfigs.getByName("novaStable")
+            }
+            getByName("release") {
+                signingConfig = signingConfigs.getByName("novaStable")
+                isMinifyEnabled = false
+            }
+        }
+    } else {
+        buildTypes {
+            getByName("release") {
+                isMinifyEnabled = false
+            }
         }
     }
 }
