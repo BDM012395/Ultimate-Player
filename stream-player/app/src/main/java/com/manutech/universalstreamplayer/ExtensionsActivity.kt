@@ -1,0 +1,343 @@
+package com.manutech.universalstreamplayer
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.content.Intent
+import org.json.JSONObject
+import com.manutech.universalstreamplayer.extensions.ExtensionRepositoryClient
+import com.manutech.universalstreamplayer.extensions.ExtensionRuntime
+import java.util.concurrent.Executors
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
+
+class ExtensionsActivity : Activity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var content: LinearLayout
+    private lateinit var repositorySection: LinearLayout
+    private lateinit var extensionSection: LinearLayout
+    private lateinit var providerSection: LinearLayout
+    private lateinit var searchSection: LinearLayout
+    private lateinit var searchInput: EditText
+    private val repositoryUrls = linkedSetOf<String>()
+    private val extensions = mutableListOf<ExtensionRepositoryClient.Extension>()
+    private var selectedProvider: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = 0xFF101B2B.toInt()
+        window.navigationBarColor = 0xFF101B2B.toInt()
+
+        val scroll = ScrollView(this)
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(22), dp(18), dp(28))
+            setBackgroundColor(0xFF101B2B.toInt())
+        }
+        scroll.addView(content)
+        setContentView(scroll)
+
+        content.addView(label("EXTENSIONS & PROVIDERS", 22, 0xFF21D18B.toInt(), true))
+        content.addView(label("Add repositories, install verified providers, search sources and play streams in the built-in Ultimate Player.", 14, 0xFFB8C0CC.toInt()))
+        content.addView(actionButton("＋  Add repository") { showAddRepositoryDialog() })
+        content.addView(actionButton("Refresh repositories") { refreshRepositories() })
+
+        repositorySection = section("REPOSITORIES")
+        extensionSection = section("AVAILABLE EXTENSIONS")
+        providerSection = section("LOADED PROVIDERS")
+        searchSection = section("PROVIDER SEARCH")
+        searchInput = EditText(this).apply {
+            hint = "Search movies, shows or live channels"
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF9EADBF.toInt())
+        }
+        searchSection.addView(searchInput)
+        searchSection.addView(actionButton("Search selected provider") { searchProvider() })
+
+        repositoryUrls.addAll(getSharedPreferences("extension_repositories", MODE_PRIVATE)
+            .getStringSet("urls", emptySet()).orEmpty())
+        if (repositoryUrls.isEmpty()) {
+            repositoryUrls.add("https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json")
+            saveRepositories()
+        }
+
+        setBusy("Loading installed providers…")
+        worker.execute {
+            val loaded = ExtensionRuntime.loadInstalled(this)
+            mainHandler.post {
+                showLoadedProviders(loaded.map { it.displayName })
+                refreshRepositories()
+            }
+        }
+    }
+
+    private fun section(title: String): LinearLayout {
+        val block = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(18), 0, dp(8))
+        }
+        block.addView(label(title, 16, 0xFF21D18B.toInt(), true))
+        content.addView(block)
+        return block
+    }
+
+    private fun label(value: String, size: Int, color: Int, bold: Boolean = false) =
+        TextView(this).apply {
+            text = value
+            textSize = size.toFloat()
+            setTextColor(color)
+            if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, dp(5), 0, dp(5))
+        }
+
+    private fun actionButton(value: String, action: () -> Unit) =
+        Button(this).apply {
+            text = value
+            isAllCaps = false
+            setOnClickListener { action() }
+        }
+
+    private fun sectionButton(value: String, detail: String? = null, action: () -> Unit) {
+        val button = Button(this).apply {
+            text = if (detail.isNullOrBlank()) value else "$value\n$detail"
+            isAllCaps = false
+            textSize = 13f
+            setOnClickListener { action() }
+        }
+        content.addView(button)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun setBusy(message: String) {
+        mainHandler.post {
+            providerSection.removeAllViews()
+            providerSection.addView(label(message, 13, 0xFFB8C0CC.toInt()))
+        }
+    }
+
+    private fun saveRepositories() {
+        getSharedPreferences("extension_repositories", MODE_PRIVATE)
+            .edit().putStringSet("urls", repositoryUrls.toSet()).apply()
+    }
+
+    private fun showAddRepositoryDialog() {
+        val input = EditText(this).apply {
+            hint = "https://example.com/repo.json"
+            inputType = InputType.TYPE_TEXT_VARIATION_URI
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF9EADBF.toInt())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Add extension repository")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Add") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.isBlank()) return@setPositiveButton
+                setBusy("Checking repository…")
+                worker.execute {
+                    try {
+                        ExtensionRepositoryClient.loadRepository(url)
+                        repositoryUrls.add(url)
+                        saveRepositories()
+                        mainHandler.post { refreshRepositories() }
+                    } catch (error: Throwable) {
+                        mainHandler.post { message("Repository not added", error.message ?: "Invalid repository.") }
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun refreshRepositories() {
+        repositorySection.removeViews(1, (repositorySection.childCount - 1).coerceAtLeast(0))
+        extensionSection.removeViews(1, (extensionSection.childCount - 1).coerceAtLeast(0))
+        extensions.clear()
+        repositoryUrls.forEach { url ->
+            repositorySection.addView(label(url, 11, 0xFF9EADBF.toInt()))
+        }
+        repositorySection.addView(actionButton("＋  Add another repository") { showAddRepositoryDialog() })
+        extensionSection.addView(label("Fetching extension lists…", 13, 0xFFB8C0CC.toInt()))
+
+        worker.execute {
+            val found = mutableListOf<Pair<ExtensionRepositoryClient.Repository, List<ExtensionRepositoryClient.Extension>>>()
+            val errors = mutableListOf<String>()
+            repositoryUrls.forEach { url ->
+                try {
+                    val repository = ExtensionRepositoryClient.loadRepository(url)
+                    found.add(repository to ExtensionRepositoryClient.loadExtensions(repository))
+                } catch (error: Throwable) {
+                    errors.add("$url: ${error.message ?: "Could not load"}")
+                }
+            }
+            mainHandler.post {
+                extensionSection.removeViews(1, (extensionSection.childCount - 1).coerceAtLeast(0))
+                if (found.isEmpty()) {
+                    extensionSection.addView(label("No extension lists could be loaded.", 13, 0xFFFFB6B6.toInt()))
+                }
+                found.forEach { (repository, entries) ->
+                    extensionSection.addView(label("${repository.name} · ${entries.size} extensions", 14, 0xFFFFFFFF.toInt(), true))
+                    entries.sortedBy { it.name }.forEach { extension ->
+                        extensions.add(extension)
+                        val installed = ExtensionRuntime.loadedExtensions().any { it.internalName == extension.internalName }
+                        val status = if (installed) "Loaded" else "v${extension.version} · API ${extension.apiVersion}"
+                        extensionSection.addView(actionButton(
+                            "${if (installed) "✓ " else ""}${extension.name} — $status"
+                        ) { installAndLoad(extension) })
+                    }
+                }
+                if (errors.isNotEmpty()) {
+                    extensionSection.addView(label(errors.joinToString("\n"), 11, 0xFFFFB6B6.toInt()))
+                }
+                showLoadedProviders(ExtensionRuntime.loadedExtensions().map { it.displayName })
+            }
+        }
+    }
+
+    private fun installAndLoad(extension: ExtensionRepositoryClient.Extension) {
+        if (extension.apiVersion != 1) {
+            message("Incompatible extension", "This extension declares API version ${extension.apiVersion}. This build supports API version 1.")
+            return
+        }
+        if (ExtensionRuntime.loadedExtensions().any { it.internalName == extension.internalName }) {
+            message("Already loaded", "This extension is active. Restart Ultimate Player after installing an update.")
+            return
+        }
+        setBusy("Downloading and verifying ${extension.name}…")
+        worker.execute {
+            try {
+                val directory = java.io.File(filesDir, "extensions")
+                val packageFile = ExtensionRepositoryClient.downloadVerified(extension, directory)
+                val loaded = ExtensionRuntime.load(this, packageFile, extension.fileHash ?: "")
+                mainHandler.post {
+                    message("Extension loaded", "${loaded.displayName} is ready. Select its provider below to search.")
+                    showLoadedProviders(ExtensionRuntime.loadedExtensions().map { it.displayName })
+                }
+            } catch (error: Throwable) {
+                mainHandler.post {
+                    message("Could not load extension", error.message ?: error.javaClass.simpleName)
+                    showLoadedProviders(ExtensionRuntime.loadedExtensions().map { it.displayName })
+                }
+            }
+        }
+    }
+
+    private fun showLoadedProviders(names: List<String>) {
+        providerSection.removeViews(1, (providerSection.childCount - 1).coerceAtLeast(0))
+        val providers = runCatching { ExtensionRuntime.providerNames() }.getOrDefault(emptyList())
+        if (providers.isEmpty()) {
+            providerSection.addView(label("No providers loaded yet. Install a compatible extension above.", 13, 0xFFB8C0CC.toInt()))
+        } else {
+            providers.forEach { name ->
+                providerSection.addView(actionButton(
+                    if (selectedProvider == name) "●  $name" else name
+                ) {
+                    selectedProvider = name
+                    showLoadedProviders(names)
+                    searchInput.requestFocus()
+                })
+            }
+        }
+    }
+
+    private fun searchProvider() {
+        val provider = selectedProvider
+        val query = searchInput.text.toString().trim()
+        if (provider.isNullOrBlank()) {
+            message("Select a provider", "Choose a loaded provider first.")
+            return
+        }
+        if (query.isBlank()) {
+            message("Enter a search", "Type a title or channel name.")
+            return
+        }
+        searchSection.addView(label("Searching…", 12, 0xFFB8C0CC.toInt()))
+        worker.execute {
+            runSuspend({ ExtensionRuntime.search(provider, query) }) { result ->
+                searchSection.removeViews(searchSection.childCount - 1, 1)
+                result.onSuccess { items ->
+                    items.forEach { item ->
+                        searchSection.addView(actionButton(item.title, item.mediaType) {
+                            resolveAndPlay(item.providerName, item.url, item.title)
+                        })
+                    }
+                    if (items.isEmpty()) searchSection.addView(label("No results found.", 13, 0xFFB8C0CC.toInt()))
+                }.onFailure { message("Search failed", it.message ?: it.javaClass.simpleName) }
+            }
+        }
+    }
+
+    private fun resolveAndPlay(provider: String, url: String, title: String) {
+        message("Finding streams", "Resolving sources for $title…")
+        worker.execute {
+            runSuspend({ ExtensionRuntime.resolve(provider, url) }) { result ->
+                result.onSuccess { streams ->
+                    if (streams.isEmpty()) {
+                        message("No playable streams", "The provider did not return any links.")
+                    } else {
+                        val labels = streams.map { stream ->
+                            listOf(stream.sourceName, stream.quality?.let { "${it}p" }, stream.streamType)
+                                .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+                        }.toTypedArray()
+                        AlertDialog.Builder(this)
+                            .setTitle("Choose stream")
+                            .setItems(labels) { _, index -> playStream(title, streams[index]) }
+                            .show()
+                    }
+                }.onFailure { message("Source resolution failed", it.message ?: it.javaClass.simpleName) }
+            }
+        }
+    }
+
+    private fun playStream(title: String, stream: ExtensionRuntime.ResolvedStream) {
+        val mime = when (stream.streamType?.uppercase()) {
+            "M3U8" -> "application/x-mpegURL"
+            "DASH" -> "application/dash+xml"
+            else -> null
+        }
+        val headers = JSONObject()
+        stream.headers.forEach { (key, value) -> headers.put(key, value) }
+        val intent = Intent(this, MainActivity::class.java).apply {
+            action = "com.manutech.universalstreamplayer.PLAY_STREAM"
+            putExtra("media_url", stream.url)
+            putExtra("media_title", title)
+            putExtra("media_mime", mime)
+            putExtra("media_referer", stream.referer)
+            putExtra("media_headers", headers.toString())
+        }
+        startActivity(intent)
+        finish()
+    }
+
+    private fun message(title: String, detail: String) {
+        AlertDialog.Builder(this).setTitle(title).setMessage(detail).setPositiveButton("OK", null).show()
+    }
+
+    private fun <T> runSuspend(block: suspend () -> T, callback: (Result<T>) -> Unit) {
+        block.startCoroutine(object : Continuation<T> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(result: Result<T>) {
+                mainHandler.post { callback(result) }
+            }
+        })
+    }
+
+    override fun onDestroy() {
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+}
