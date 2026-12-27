@@ -48,7 +48,8 @@ jobs:
           set -euo pipefail
           sed -i 's/compileSdk = "37"/compileSdk = "36"/' gradle/libs.versions.toml
           ./gradlew --no-daemon :library:assemble :library:publishToMavenLocal
-          test -s "$HOME/.m2/repository/com/lagradost/api/library-jvm/1.0.1/library-jvm-1.0.1.pom"
+          test -s "$HOME/.m2/repository/com/lagradost/api/library-android/1.0.1/library-android-1.0.1.pom"
+          test -s "$HOME/.m2/repository/com/lagradost/api/library-android/1.0.1/library-android-1.0.1.module"
 
       - name: Configure NOVA signing
         env:
