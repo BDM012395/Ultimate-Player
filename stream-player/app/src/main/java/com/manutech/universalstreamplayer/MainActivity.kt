@@ -698,51 +698,6 @@ class MainActivity : AppCompatActivity() {
             hint = "Rating (optional)"
             setText(editing?.second?.optString("rating") ?: "")
         }
-        val metadataStatus = TextView(this).apply {
-            text = "Stream URL डालकर AUTO-FETCH DETAILS दबाएँ। Poster न मिले तो ऊपर Poster image URL में अपनी image URL डालें।"
-            setTextColor(0xFFB8C0CC.toInt())
-            setPadding(0, dp(4), 0, dp(8))
-        }
-        val autoFetchDetails = Button(this).apply {
-            text = "AUTO-FETCH POSTER & DETAILS"
-            setOnClickListener {
-                val raw = stream.text.toString().trim()
-                val parsedUrl = runCatching { URL(raw) }.getOrNull()
-                if (parsedUrl == null || parsedUrl.protocol !in listOf("http", "https") || parsedUrl.host.isNullOrBlank()) {
-                    stream.error = "पहले valid HTTP/HTTPS stream या page URL डालें"
-                    return@setOnClickListener
-                }
-                isEnabled = false
-                metadataStatus.text = "लिंक से title, description और poster खोजे जा रहे हैं…"
-                Thread {
-                    try {
-                        val info = detectLinkMetadata(raw)
-                        runOnUiThread {
-                            title.setText(info.title)
-                            if (info.description.isNotBlank()) description.setText(info.description)
-                            if (info.image.isNotBlank()) poster.setText(info.image)
-                            when (info.category) {
-                                "Movies" -> category.setSelection(0)
-                                "Series" -> category.setSelection(2)
-                                else -> category.setSelection(1)
-                            }
-                            metadataStatus.text = buildString {
-                                append("Title मिला: ")
-                                append(info.title)
-                                append(if (info.description.isNotBlank()) "\\nDescription मिली।" else "\\nDescription नहीं मिली — आप खुद लिख सकते हैं।")
-                                append(if (info.image.isNotBlank()) "\\nPoster image URL मिली।" else "\\nPoster नहीं मिला — Poster image URL में अपनी image URL डालें।")
-                            }
-                            isEnabled = true
-                        }
-                    } catch (e: Exception) {
-                        runOnUiThread {
-                            metadataStatus.text = "इस लिंक से metadata नहीं मिला। Title, description और poster URL खुद भर सकते हैं।"
-                            isEnabled = true
-                        }
-                    }
-                }.start()
-            }
-        }
         val mimeType = EditText(this).apply {
             hint = "MIME type (optional, e.g. application/dash+xml)"
             setText(editing?.second?.optString("mimeType") ?: "")
@@ -789,7 +744,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(8), dp(20), dp(4))
             addView(TextView(this@MainActivity).apply { text = "Category"; setTextColor(0xFFFFFFFF.toInt()) })
             addView(category); addView(title); addView(fullPackage); addView(autoFill)
-            addView(stream); addView(autoFetchDetails); addView(metadataStatus)
+            addView(stream)
+            addView(TextView(this@MainActivity).apply {
+                text = "Poster के लिए अपनी image URL नीचे manually डालें।"
+                setTextColor(0xFFB8C0CC.toInt())
+                setPadding(0, dp(4), 0, dp(6))
+            })
             addView(poster); addView(description); addView(year); addView(genre); addView(rating)
             addView(mimeType); addView(headersJson); addView(drmJson)
             addView(TextView(this@MainActivity).apply {
