@@ -236,8 +236,13 @@ object ExtensionRuntime {
     suspend fun search(providerName: String, query: String): List<ProviderSearchResult> {
         require(query.isNotBlank()) { "Enter a search term." }
         val provider = findProvider(providerName)
-        val method = findSuspendMethod(provider, "search", 1)
-        val result = invokeSuspend(provider, method, arrayOf(query)) as? Iterable<*> ?: return emptyList()
+        // Use the paginated API entry point: its upstream default delegates to
+        // search(query), while providers may override only search(query, page).
+        val method = findSuspendMethod(provider, "search", 2)
+        val response = invokeSuspend(provider, method, arrayOf(query, 1))
+        val result = (readProperty(response ?: return emptyList(), "items") as? Iterable<*>)
+            ?: (response as? Iterable<*>)
+            ?: return emptyList()
         return result.mapNotNull { item ->
             if (item == null) return@mapNotNull null
             val title = readProperty(item, "name") as? String ?: return@mapNotNull null
