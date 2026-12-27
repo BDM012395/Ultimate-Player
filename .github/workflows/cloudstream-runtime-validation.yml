@@ -8,12 +8,6 @@ on:
     paths:
       - "stream-player/**"
       - ".github/workflows/cloudstream-runtime-validation.yml"
-  push:
-    branches:
-      - "feature/cloudstream-runtime-foundation"
-    paths:
-      - "stream-player/**"
-      - ".github/workflows/cloudstream-runtime-validation.yml"
 
 permissions:
   contents: read
