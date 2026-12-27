@@ -281,7 +281,6 @@ class MainActivity : AppCompatActivity() {
             // Stop any periodic phone-library health checker left by an older APK.
             cancelUniqueWork("universal_player_link_health_check")
         }
-        findViewById<Button>(R.id.add_link_button).setOnClickListener { showAddLinkDialog() }
         findViewById<Button>(R.id.import_playlist_button).setOnClickListener {
             playlistPicker.launch(arrayOf("audio/x-mpegurl","application/vnd.apple.mpegurl","application/x-mpegURL","text/plain","*/*"))
         }
