@@ -101,39 +101,25 @@ object ExtensionRuntime {
             "The extension was built for an incompatible provider API."
         }
 
-        val plugin = pluginClass.getDeclaredConstructor().newInstance()
-        basePluginClass.getMethod("setFilename", String::class.java).invoke(plugin, canonicalFile.absolutePath)
+        val plugin = reflectionStage("Plugin constructor for " + displayName) { pluginClass.getDeclaredConstructor().newInstance() }
+        reflectionStage("setFilename for " + displayName) { basePluginClass.getMethod("setFilename", String::class.java).invoke(plugin, canonicalFile.absolutePath) }
 
         if (manifest.optBoolean("requiresResources", false)) {
-            val assetManager = AssetManager::class.java.getDeclaredConstructor().newInstance()
-            val addAssetPath = AssetManager::class.java.getMethod("addAssetPath", String::class.java)
-            addAssetPath.invoke(assetManager, canonicalFile.absolutePath)
-            val resources = Resources(assetManager, context.resources.displayMetrics, context.resources.configuration)
-            // Upstream only attaches Resources to Android Plugin subclasses;
-            // direct BasePlugin implementations do not expose this property.
-            pluginClass.methods.firstOrNull { method ->
-                method.name == "setResources" &&
-                    method.parameterTypes.contentEquals(arrayOf(Resources::class.java))
-            }?.invoke(plugin, resources)
+            reflectionStage("Resource setup for " + displayName) {
+                val assetManager = AssetManager::class.java.getDeclaredConstructor().newInstance()
+                val addAssetPath = AssetManager::class.java.getMethod("addAssetPath", String::class.java)
+                addAssetPath.invoke(assetManager, canonicalFile.absolutePath)
+                val resources = Resources(assetManager, context.resources.displayMetrics, context.resources.configuration)
+                pluginClass.methods.firstOrNull { method -> method.name == "setResources" && method.parameterTypes.contentEquals(arrayOf(Resources::class.java)) }?.invoke(plugin, resources)
+            }
         }
 
-        try {
-            // CloudStream v4.9.1 supports both Android Plugin.load(Context) and
-            // cross-platform BasePlugin.load(). Prefer the Android lifecycle when present.
-            val androidLoad = pluginClass.methods.firstOrNull { method ->
-                method.name == "load" &&
-                    method.parameterTypes.contentEquals(arrayOf(Context::class.java))
-            }
-            if (androidLoad != null) {
-                androidLoad.invoke(plugin, context)
-            } else {
-                basePluginClass.getMethod("load").invoke(plugin)
-            }
-        } catch (error: InvocationTargetException) {
-            throw error.targetException
+        reflectionStage("Plugin load for " + displayName) {
+            val androidLoad = pluginClass.methods.firstOrNull { method -> method.name == "load" && method.parameterTypes.contentEquals(arrayOf(Context::class.java)) }
+            if (androidLoad != null) androidLoad.invoke(plugin, context)
+            else basePluginClass.getMethod("load").invoke(plugin)
         }
-
-        initializeProviderRegistry(context)
+        reflectionStage("Provider registry initialization for " + displayName) { initializeProviderRegistry(context) }
         val loadedExtension = LoadedExtension(
             internalName = internalName,
             displayName = displayName,
@@ -376,6 +362,17 @@ object ExtensionRuntime {
         }.getOrNull()
     }
 
+    private inline fun <T> reflectionStage(stage: String, block: () -> T): T {
+        try {
+            return block()
+        } catch (error: InvocationTargetException) {
+            val cause = generateSequence(error.targetException) { it.cause }.lastOrNull() ?: error.targetException
+            throw IllegalStateException(stage + " failed: " + cause.javaClass.simpleName + ": " + (cause.message ?: "no detail supplied"), cause)
+        } catch (error: Throwable) {
+            val cause = generateSequence(error) { it.cause }.lastOrNull() ?: error
+            throw IllegalStateException(stage + " failed: " + cause.javaClass.simpleName + ": " + (cause.message ?: "no detail supplied"), cause)
+        }
+    }
     private fun verifySha256(file: File, expectedValue: String) {
         val expected = expectedValue.trim()
             .removePrefix("sha256-")
