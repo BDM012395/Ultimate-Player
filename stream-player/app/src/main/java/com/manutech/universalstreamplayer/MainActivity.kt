@@ -2697,7 +2697,7 @@ class MainActivity : AppCompatActivity() {
                                             resolveHomeProviderResult(item)
                                         }
                                     }
-                                    if (providerResults.isEmpty() && localMatches.isEmpty()) {
+                                    if (providerResults.isEmpty()) {
                                         results.addView(TextView(this@MainActivity).apply {
                                             text = if (failures.isNotEmpty()) "Provider खोज पूरी नहीं हो सकी। Extensions & Providers में provider status जाँचें।" else "कोई संबंधित चैनल या वीडियो नहीं मिला।"
                                             setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -2709,7 +2709,7 @@ class MainActivity : AppCompatActivity() {
                                         })
                                     }
                                 }.onFailure { error ->
-                                    if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                                    results.addView(TextView(this@MainActivity).apply {
                                         text = "Provider search error: ${error.message ?: error.javaClass.simpleName}"
                                         setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                                     })
