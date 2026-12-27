@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootFrame: FrameLayout
     private lateinit var rootScroll: ScrollView
     private lateinit var playerContainer: FrameLayout
+    private var manualActionBar: LinearLayout? = null
     private var isFullscreen = false
     private var pipRequestInProgress = false
     private val pipVisibilityState = LinkedHashMap<View, Int>()
@@ -147,6 +148,7 @@ class MainActivity : AppCompatActivity() {
         androidx.core.view.ViewCompat.requestApplyInsets(rootScroll)
         playerContainer = findViewById(R.id.player_container)
         pv = findViewById(R.id.player_view)
+        installManualActionBar()
         applySavedPlayerLanguageDefaults()
         pv.controllerShowTimeoutMs = 2500
         pv.setControllerHideOnTouch(true)
@@ -1854,6 +1856,7 @@ class MainActivity : AppCompatActivity() {
         iptvOriginalScrollParent = originalParent
         (playerContainer.parent as? android.view.ViewGroup)?.removeView(playerContainer)
         originalParent.removeView(rootScroll)
+        (manualActionBar?.parent as? android.view.ViewGroup)?.removeView(manualActionBar)
 
         val screen = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1891,6 +1894,7 @@ class MainActivity : AppCompatActivity() {
         })
         screen.addView(header)
         screen.addView(playerContainer, LinearLayout.LayoutParams(-1, dp(230)))
+        manualActionBar?.let { screen.addView(it, LinearLayout.LayoutParams(-1, dp(38))) }
 
         val categoryStrip = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -2168,6 +2172,7 @@ class MainActivity : AppCompatActivity() {
             (playerContainer.parent as? android.view.ViewGroup)?.removeView(playerContainer)
             originalParent.addView(rootScroll, android.view.ViewGroup.LayoutParams(-1, -1))
             rootContent.addView(playerContainer, 1, LinearLayout.LayoutParams(-1, (230 * resources.displayMetrics.density).toInt()))
+            manualActionBar?.let { bar -> (bar.parent as? android.view.ViewGroup)?.removeView(bar); rootContent.addView(bar, 2) }
             for (index in 0 until rootContent.childCount) rootContent.getChildAt(index).visibility = View.VISIBLE
         }
     }
@@ -3778,11 +3783,7 @@ class MainActivity : AppCompatActivity() {
             pv.findViewById<ImageButton>(R.id.nova_fullscreen)?.setOnClickListener { if (isFullscreen) exitFullscreen() else enterFullscreen() }
             pv.findViewById<ImageButton>(R.id.nova_pip)?.setOnClickListener { enterMiniPlayer() }
             pv.findViewById<ImageButton>(R.id.nova_lock)?.setOnClickListener { togglePlayerControlsLock() }
-            pv.findViewById<ImageButton>(R.id.nova_download)?.setOnClickListener { downloadCurrentMedia() }
-            pv.findViewById<ImageButton>(R.id.nova_record_start)?.setOnClickListener { startManualRecording() }
-            pv.findViewById<ImageButton>(R.id.nova_record_stop)?.setOnClickListener { stopManualRecording() }
-            refreshManualRecordingButtons()
-            val bottomPlayPause = pv.findViewById<ImageButton>(R.id.nova_bottom_play_pause)
+                        val bottomPlayPause = pv.findViewById<ImageButton>(R.id.nova_bottom_play_pause)
             bottomPlayPause?.setOnClickListener { if (exo.isPlaying) exo.pause() else exo.play() }
             pv.findViewById<ImageButton>(R.id.nova_previous)?.setOnClickListener {
                 if (exo.mediaItemCount > 1) exo.seekToPreviousMediaItem()
@@ -3895,6 +3896,38 @@ class MainActivity : AppCompatActivity() {
             pv.hideController()
             updatePictureInPictureParams()
         }
+    }
+
+    private fun installManualActionBar() {
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+            contentDescription = "Download and recording controls"
+        }
+        fun addIcon(id: Int, drawable: Int, description: String, tint: Int, click: () -> Unit) {
+            val button = ImageButton(this).apply {
+                this.id = id
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(34)).apply {
+                    setMargins(dp(7), 0, dp(7), 0)
+                }
+                setImageResource(drawable)
+                imageTintList = android.content.res.ColorStateList.valueOf(tint)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(8), dp(7), dp(8), dp(7))
+                background = androidx.core.content.ContextCompat.getDrawable(this@MainActivity, R.drawable.nova_icon_button)
+                contentDescription = description
+                setOnClickListener { click() }
+            }
+            bar.addView(button)
+        }
+        addIcon(R.id.nova_download, android.R.drawable.stat_sys_download, "Download video", 0xFFFFFFFF.toInt()) { downloadCurrentMedia() }
+        addIcon(R.id.nova_record_start, android.R.drawable.presence_video_online, "Start recording", 0xFFFF5252.toInt()) { startManualRecording() }
+        addIcon(R.id.nova_record_stop, android.R.drawable.ic_media_pause, "Stop recording", 0xFFFFFFFF.toInt()) { stopManualRecording() }
+        manualActionBar = bar
+        rootContent.addView(bar, 2, LinearLayout.LayoutParams(-1, dp(38)))
+        refreshManualRecordingButtons()
     }
 
     private fun downloadCurrentMedia() {
@@ -4011,11 +4044,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshManualRecordingButtons() {
         if (!::pv.isInitialized) return
-        pv.findViewById<ImageButton>(R.id.nova_record_start)?.apply {
+        manualActionBar?.findViewById<ImageButton>(R.id.nova_record_start)?.apply {
             isEnabled = !manualRecordingActive
             alpha = if (isEnabled) 1f else 0.42f
         }
-        pv.findViewById<ImageButton>(R.id.nova_record_stop)?.apply {
+        manualActionBar?.findViewById<ImageButton>(R.id.nova_record_stop)?.apply {
             isEnabled = manualRecordingActive
             alpha = if (isEnabled) 1f else 0.42f
         }
@@ -4146,7 +4179,7 @@ class MainActivity : AppCompatActivity() {
             val child = rootContent.getChildAt(index)
             // Keep playback diagnostics visible in player-only mode. Hiding this view
             // made catalog playback appear to have a permanently blank Status field.
-            child.visibility = if (visible || child.id == R.id.player_container || child.id == R.id.status_text) View.VISIBLE else View.GONE
+            child.visibility = if (visible || child.id == R.id.player_container || child.id == R.id.status_text || child === manualActionBar) View.VISIBLE else View.GONE
         }
         if (!visible) {
             rootScroll.visibility = View.VISIBLE
