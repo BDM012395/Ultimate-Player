@@ -21,7 +21,7 @@
     android:contentDescription="Open app menu" android:src="@android:drawable/ic_menu_sort_by_size"
     android:tint="#FFFFFF" android:backgroundTint="#352044" android:padding="10dp"/>
   </LinearLayout>
-  <FrameLayout android:id="@+id/player_container" android:layout_width="match_parent" android:layout_height="190dp" android:layout_marginTop="4dp" android:background="#160F1C">
+  <FrameLayout android:id="@+id/player_container" android:layout_width="match_parent" android:layout_height="190dp" android:layout_marginTop="4dp" android:background="#160F1C" android:visibility="gone">
    <androidx.media3.ui.PlayerView android:id="@+id/player_view" android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="#000000" app:use_controller="true" app:show_buffering="when_playing" app:resize_mode="fit" app:surface_type="texture_view"  app:controller_layout_id="@layout/nova_player_controls"/>
    <LinearLayout android:id="@+id/player_empty_state" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:background="#E6110D18" android:clickable="false" android:focusable="false">
