@@ -137,6 +137,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 73014)
+        }
         setContentView(R.layout.activity_main)
         rootFrame = findViewById(R.id.root_frame)
         rootContent = findViewById(R.id.root_content)
@@ -4075,7 +4080,6 @@ class MainActivity : AppCompatActivity() {
                 manualRecordingConnection = null
                 runOnUiThread {
                     refreshManualRecordingButtons()
-                    if (!manualRecordingActive) cancelRecordingNotification()
                 }
             }
         }, "ultimate-player-manual-recording").apply { isDaemon = true; start() }
