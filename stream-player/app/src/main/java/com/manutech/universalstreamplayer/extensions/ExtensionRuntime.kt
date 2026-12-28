@@ -313,13 +313,25 @@ object ExtensionRuntime {
     }
 
 
+    data class ProviderInfo(
+        val name: String,
+        val iconUrl: String?,
+        val description: String?
+    )
+
     data class HomePageItem(
         val providerName: String,
         val sectionName: String,
         val title: String,
         val url: String,
         val posterUrl: String?,
+        val posterHeaders: Map<String, String> = emptyMap(),
+        val backgroundPosterUrl: String? = null,
+        val logoUrl: String? = null,
         val mediaType: String?,
+        val year: String? = null,
+        val quality: String? = null,
+        val plot: String? = null,
         val horizontalImages: Boolean
     )
 
@@ -329,6 +341,20 @@ object ExtensionRuntime {
         val items: List<HomePageItem>,
         val hasNext: Boolean
     )
+
+    fun providerInfo(): List<ProviderInfo> = providers().mapNotNull { provider ->
+        val name = readProperty(provider, "name") as? String ?: return@mapNotNull null
+        ProviderInfo(
+            name = name,
+            iconUrl = readProperty(provider, "iconUrl") as? String,
+            description = readProperty(provider, "description") as? String
+        )
+    }.distinctBy { it.name }.sortedBy { it.name }
+
+    private fun stringHeaders(value: Any?): Map<String, String> =
+        (value as? Map<*, *>)?.mapNotNull { (key, item) ->
+            if (key is String && item is String) key to item else null
+        }?.toMap() ?: emptyMap()
 
     /**
      * Calls CloudStream's real MainAPI.getMainPage(page, MainPageRequest)
@@ -371,7 +397,13 @@ object ExtensionRuntime {
                         title = title,
                         url = url,
                         posterUrl = readProperty(item, "posterUrl") as? String,
+                        posterHeaders = stringHeaders(readProperty(item, "posterHeaders")),
+                        backgroundPosterUrl = readProperty(item, "backgroundPosterUrl") as? String,
+                        logoUrl = readProperty(item, "logoUrl") as? String,
                         mediaType = readProperty(item, "type")?.toString(),
+                        year = readProperty(item, "year")?.toString(),
+                        quality = readProperty(item, "quality")?.toString(),
+                        plot = readProperty(item, "plot") as? String,
                         horizontalImages = sectionHorizontal
                     )
                 }.orEmpty()
