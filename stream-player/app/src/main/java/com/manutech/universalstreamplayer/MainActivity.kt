@@ -2874,15 +2874,17 @@ class MainActivity : AppCompatActivity() {
                                             scaleType = ImageView.ScaleType.CENTER_CROP
                                             setBackgroundColor(0xFF303846.toInt())
                                         }
-                                        tile.addView(poster, LinearLayout.LayoutParams(dp(132), dp(82)))
+                                        // Match the reference streaming-app poster rail:
+                                        // portrait artwork with title beneath, horizontally swipeable.
+                                        tile.addView(poster, LinearLayout.LayoutParams(dp(116), dp(166)))
                                         tile.addView(TextView(this).apply {
                                             text = item.title
                                             textSize = 12f
                                             maxLines = 2
                                             ellipsize = android.text.TextUtils.TruncateAt.END
                                             setTextColor(0xFFFFFFFF.toInt())
-                                            setPadding(dp(2), dp(5), dp(2), 0)
-                                        }, LinearLayout.LayoutParams(dp(132), -2))
+                                            setPadding(dp(2), dp(6), dp(2), 0)
+                                        }, LinearLayout.LayoutParams(dp(116), -2))
                                         val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
                                         if (!imageUrl.isNullOrBlank()) {
                                             val requestHeaders = Headers.Builder().apply { item.posterHeaders.forEach { (key, value) -> add(key, value) } }.build()
@@ -2899,7 +2901,7 @@ class MainActivity : AppCompatActivity() {
                                                 item.posterHeaders, item.backgroundPosterUrl, item.logoUrl, item.year, item.quality, item.plot
                                             ))
                                         }
-                                        row.addView(tile, LinearLayout.LayoutParams(dp(142), -2).apply { rightMargin = dp(6) })
+                                        row.addView(tile, LinearLayout.LayoutParams(dp(124), -2).apply { rightMargin = dp(6) })
                                     }
                                     horizontalScroll.addView(row)
                                     sectionBlock.addView(horizontalScroll)
