@@ -2658,6 +2658,94 @@ class MainActivity : AppCompatActivity() {
         var feedGeneration = 0
         var feedHasNext = true
         val feedSeen = mutableSetOf<String>()
+        val categoryItems = linkedMapOf<String, MutableList<ExtensionRuntime.HomePageItem>>()
+
+        fun openCategory(provider: String, category: String, items: List<ExtensionRuntime.HomePageItem>) {
+            val dialog = android.app.Dialog(this)
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(0xFF101722.toInt())
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            val heading = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            heading.addView(TextView(this).apply {
+                text = if (selectedProvider == "All Providers") "$provider · $category" else category
+                textSize = 19f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(0xFFD6A84B.toInt())
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            heading.addView(Button(this).apply {
+                text = "CLOSE"
+                setOnClickListener { dialog.dismiss() }
+            })
+            root.addView(heading)
+            val scroll = android.widget.ScrollView(this)
+            val grid = android.widget.GridLayout(this).apply {
+                columnCount = 2
+                useDefaultMargins = false
+                alignmentMode = android.widget.GridLayout.ALIGN_BOUNDS
+            }
+            items.forEach { item ->
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(5), dp(7), dp(5), dp(7))
+                    setBackgroundColor(0xFF1C2634.toInt())
+                    isClickable = true
+                    isFocusable = true
+                }
+                val poster = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(0xFF303846.toInt())
+                }
+                val wide = item.horizontalImages
+                tile.addView(poster, LinearLayout.LayoutParams(-1, if (wide) dp(112) else dp(190)))
+                tile.addView(TextView(this).apply {
+                    text = item.title
+                    textSize = 13f
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(0xFFFFFFFF.toInt())
+                    setPadding(dp(3), dp(6), dp(3), dp(2))
+                })
+                val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                if (!imageUrl.isNullOrBlank()) {
+                    val requestHeaders = Headers.Builder().apply {
+                        item.posterHeaders.forEach { (key, value) -> add(key, value) }
+                    }.build()
+                    poster.load(imageUrl) {
+                        headers(requestHeaders)
+                        crossfade(true)
+                        placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                        error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                    }
+                }
+                tile.setOnClickListener {
+                    dialog.dismiss()
+                    showHomeItemDetails(ExtensionRuntime.ProviderSearchResult(
+                        item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
+                        item.posterHeaders, item.backgroundPosterUrl, item.logoUrl,
+                        item.year, item.quality, item.plot
+                    ))
+                }
+                val lp = android.widget.GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = -2
+                    columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                }
+                grid.addView(tile, lp)
+            }
+            scroll.addView(grid)
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            dialog.setContentView(root)
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.show()
+            dialog.window?.setLayout(-1, -1)
+        }
 
         fun loadHomeFeed(append: Boolean) {
             if (selectedProvider == "None") return
@@ -2667,6 +2755,7 @@ class MainActivity : AppCompatActivity() {
                 feedLoading = false
                 feed.removeAllViews()
                 feedSeen.clear()
+                categoryItems.clear()
                 feedPage = 0
                 feedHasNext = true
             }
@@ -2730,84 +2819,130 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 if (visibleItems.isEmpty()) return@runOnUiThread
                                 feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
-                                feed.addView(TextView(this).apply {
+                                val categoryKey = provider + "|" + section.name
+                                val accumulated = categoryItems.getOrPut(categoryKey) { mutableListOf() }
+                                visibleItems.forEach { item ->
+                                    if (accumulated.none { it.url == item.url }) accumulated.add(item)
+                                }
+                                val sectionItems = accumulated.toList()
+                                val sectionBlock = LinearLayout(this).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    setPadding(0, dp(5), 0, dp(10))
+                                }
+                                val sectionHeader = LinearLayout(this).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = android.view.Gravity.CENTER_VERTICAL
+                                }
+                                sectionHeader.addView(TextView(this).apply {
                                     text = if (selectedProvider == "All Providers") provider + " · " + section.name else section.name
                                     textSize = 17f
                                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                                     setTextColor(0xFFD6A84B.toInt())
-                                    setPadding(dp(4), dp(16), dp(4), dp(7))
+                                    setPadding(dp(4), dp(10), dp(4), dp(7))
+                                }, LinearLayout.LayoutParams(0, -2, 1f))
+                                sectionHeader.addView(TextView(this).apply {
+                                    text = "MORE"
+                                    textSize = 12f
+                                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                    setTextColor(0xFFFFFFFF.toInt())
+                                    setPadding(dp(12), dp(10), dp(8), dp(10))
+                                    isClickable = true
+                                    isFocusable = true
+                                    setOnClickListener { openCategory(provider, section.name, categoryItems[categoryKey]?.toList().orEmpty()) }
                                 })
-                                visibleItems.forEach { item ->
-                                    cardCount.incrementAndGet()
-                                    val card = LinearLayout(this).apply {
-                                        orientation = LinearLayout.HORIZONTAL
-                                        gravity = android.view.Gravity.CENTER_VERTICAL
-                                        setPadding(dp(8), dp(8), dp(10), dp(8))
-                                        setBackgroundColor(0xFF1C2634.toInt())
-                                        isClickable = true
-                                        isFocusable = true
+                                sectionBlock.addView(sectionHeader)
+                                if (visibleItems.first().horizontalImages) {
+                                    val horizontalScroll = android.widget.HorizontalScrollView(this).apply {
+                                        isHorizontalScrollBarEnabled = false
+                                        clipToPadding = false
                                     }
-                                    val poster = ImageView(this).apply {
-                                        scaleType = ImageView.ScaleType.CENTER_CROP
-                                        setBackgroundColor(0xFF303846.toInt())
-                                        contentDescription = item.title + " poster"
-                                    }
-                                    val horizontal = item.horizontalImages
-                                    card.addView(poster, LinearLayout.LayoutParams(if (horizontal) dp(132) else dp(104), if (horizontal) dp(82) else dp(146)))
-                                    val details = LinearLayout(this).apply {
-                                        orientation = LinearLayout.VERTICAL
-                                        setPadding(dp(12), dp(2), dp(2), dp(2))
-                                    }
-                                    details.addView(TextView(this).apply {
-                                        text = item.title
-                                        textSize = 15f
-                                        maxLines = 2
-                                        ellipsize = android.text.TextUtils.TruncateAt.END
-                                        setTypeface(typeface, android.graphics.Typeface.BOLD)
-                                        setTextColor(0xFFFFFFFF.toInt())
-                                    })
-                                    details.addView(TextView(this).apply {
-                                        text = listOfNotNull(item.providerName, item.mediaType, item.year, item.quality).joinToString(" · ")
-                                        textSize = 11f
-                                        setTextColor(0xFFD9C6E8.toInt())
-                                        setPadding(0, dp(5), 0, 0)
-                                    })
-                                    item.plot?.takeIf { it.isNotBlank() }?.let { plot ->
-                                        details.addView(TextView(this).apply {
-                                            text = plot
-                                            textSize = 11f
+                                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                                    visibleItems.forEach { item ->
+                                        cardCount.incrementAndGet()
+                                        val tile = LinearLayout(this).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            setPadding(dp(5), dp(5), dp(5), dp(5))
+                                            setBackgroundColor(0xFF1C2634.toInt())
+                                            isClickable = true
+                                            isFocusable = true
+                                        }
+                                        val poster = ImageView(this).apply {
+                                            scaleType = ImageView.ScaleType.CENTER_CROP
+                                            setBackgroundColor(0xFF303846.toInt())
+                                        }
+                                        tile.addView(poster, LinearLayout.LayoutParams(dp(132), dp(82)))
+                                        tile.addView(TextView(this).apply {
+                                            text = item.title
+                                            textSize = 12f
                                             maxLines = 2
                                             ellipsize = android.text.TextUtils.TruncateAt.END
-                                            setTextColor(0xFFB8C0CC.toInt())
-                                            setPadding(0, dp(5), 0, 0)
-                                        })
-                                    }
-                                    card.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-                                    val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
-                                    if (!imageUrl.isNullOrBlank()) {
-                                        val requestHeaders = Headers.Builder().apply {
-                                            item.posterHeaders.forEach { (key, value) -> add(key, value) }
-                                        }.build()
-                                        poster.load(imageUrl) {
-                                            headers(requestHeaders)
-                                            crossfade(true)
-                                            memoryCachePolicy(CachePolicy.ENABLED)
-                                            diskCachePolicy(CachePolicy.ENABLED)
-                                            placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
-                                            error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                            setTextColor(0xFFFFFFFF.toInt())
+                                            setPadding(dp(2), dp(5), dp(2), 0)
+                                        }, LinearLayout.LayoutParams(dp(132), -2))
+                                        val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                                        if (!imageUrl.isNullOrBlank()) {
+                                            val requestHeaders = Headers.Builder().apply { item.posterHeaders.forEach { (key, value) -> add(key, value) } }.build()
+                                            poster.load(imageUrl) {
+                                                headers(requestHeaders); crossfade(true)
+                                                memoryCachePolicy(CachePolicy.ENABLED); diskCachePolicy(CachePolicy.ENABLED)
+                                                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                            }
                                         }
-                                    }
-                                    card.setOnClickListener {
-                                        showHomeItemDetails(
-                                            ExtensionRuntime.ProviderSearchResult(
+                                        tile.setOnClickListener {
+                                            showHomeItemDetails(ExtensionRuntime.ProviderSearchResult(
                                                 item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
-                                                item.posterHeaders, item.backgroundPosterUrl, item.logoUrl,
-                                                item.year, item.quality, item.plot
-                                            )
-                                        )
+                                                item.posterHeaders, item.backgroundPosterUrl, item.logoUrl, item.year, item.quality, item.plot
+                                            ))
+                                        }
+                                        row.addView(tile, LinearLayout.LayoutParams(dp(142), -2).apply { rightMargin = dp(6) })
                                     }
-                                    feed.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+                                    horizontalScroll.addView(row)
+                                    sectionBlock.addView(horizontalScroll)
+                                } else {
+                                    visibleItems.forEach { item ->
+                                        cardCount.incrementAndGet()
+                                        val card = LinearLayout(this).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            gravity = android.view.Gravity.CENTER_VERTICAL
+                                            setPadding(dp(8), dp(8), dp(10), dp(8))
+                                            setBackgroundColor(0xFF1C2634.toInt())
+                                            isClickable = true
+                                            isFocusable = true
+                                        }
+                                        val poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF303846.toInt()) }
+                                        card.addView(poster, LinearLayout.LayoutParams(dp(104), dp(146)))
+                                        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(2), dp(2), dp(2)) }
+                                        details.addView(TextView(this).apply {
+                                            text = item.title; textSize = 15f; maxLines = 2
+                                            ellipsize = android.text.TextUtils.TruncateAt.END
+                                            setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt())
+                                        })
+                                        details.addView(TextView(this).apply {
+                                            text = listOfNotNull(item.providerName, item.mediaType, item.year, item.quality).joinToString(" · ")
+                                            textSize = 11f; setTextColor(0xFFD9C6E8.toInt()); setPadding(0, dp(5), 0, 0)
+                                        })
+                                        card.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                                        val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                                        if (!imageUrl.isNullOrBlank()) {
+                                            val requestHeaders = Headers.Builder().apply { item.posterHeaders.forEach { (key, value) -> add(key, value) } }.build()
+                                            poster.load(imageUrl) {
+                                                headers(requestHeaders); crossfade(true)
+                                                memoryCachePolicy(CachePolicy.ENABLED); diskCachePolicy(CachePolicy.ENABLED)
+                                                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                            }
+                                        }
+                                        card.setOnClickListener {
+                                            showHomeItemDetails(ExtensionRuntime.ProviderSearchResult(
+                                                item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
+                                                item.posterHeaders, item.backgroundPosterUrl, item.logoUrl, item.year, item.quality, item.plot
+                                            ))
+                                        }
+                                        sectionBlock.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                                    }
                                 }
+                                feed.addView(sectionBlock, LinearLayout.LayoutParams(-1, -2))
                             }
                         }
                     } catch (error: Throwable) {
