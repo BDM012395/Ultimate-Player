@@ -1533,16 +1533,46 @@ class MainActivity : AppCompatActivity() {
                 ExtensionRuntime.loadInstalled(applicationContext)
                 ExtensionRuntime.providerInfo()
             }.getOrDefault(emptyList())
-            homeProviderNames = names.distinct().sorted()
+            val providerInfos = names.distinctBy { it.name }.sortedBy { it.name }
+            homeProviderNames = providerInfos.map { it.name }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                val choices = listOf("All Providers") + homeProviderNames
-                val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
-                    it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                val choices = listOf(ExtensionRuntime.ProviderInfo("All Providers", null, "All installed providers")) + providerInfos
+                val adapter = object : ArrayAdapter<ExtensionRuntime.ProviderInfo>(
+                    this, android.R.layout.simple_spinner_item, choices
+                ) {
+                    private fun row(position: Int, convertView: View?): View {
+                        val info = getItem(position) ?: choices.first()
+                        val container = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = android.view.Gravity.CENTER_VERTICAL
+                            setPadding(dp(8), dp(5), dp(8), dp(5))
+                        }
+                        container.removeAllViews()
+                        val icon = ImageView(this@MainActivity).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            setBackgroundColor(0xFF303846.toInt())
+                        }
+                        container.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)))
+                        info.iconUrl?.takeIf { it.isNotBlank() }?.let { icon.load(it) {
+                            crossfade(true)
+                            placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                            error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                        } }
+                        container.addView(TextView(this@MainActivity).apply {
+                            text = info.name
+                            textSize = 14f
+                            setTextColor(0xFFFFFFFF.toInt())
+                            setPadding(dp(10), 0, 0, 0)
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                        return container
+                    }
+                    override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View = row(position, convertView)
+                    override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View = row(position, convertView)
                 }
                 spinner.adapter = adapter
                 val selected = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
-                spinner.setSelection(choices.indexOf(selected).takeIf { it >= 0 } ?: 0, false)
+                spinner.setSelection(choices.indexOfFirst { it.name == selected }.coerceAtLeast(0), false)
             }
         }
     }
@@ -2855,7 +2885,7 @@ class MainActivity : AppCompatActivity() {
         providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                selectedProvider = parent?.getItemAtPosition(position)?.toString() ?: "All Providers"
+                selectedProvider = (parent?.getItemAtPosition(position) as? ExtensionRuntime.ProviderInfo)?.name ?: "All Providers"
                 homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
                 if (selectedMode == "Home Feed") {
                     feedPage = 0
