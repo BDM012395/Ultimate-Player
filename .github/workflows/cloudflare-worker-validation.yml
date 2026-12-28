@@ -1,0 +1,29 @@
+name: Cloudflare Worker Validation
+
+on:
+  pull_request:
+    paths:
+      - "cloudflare-admin-worker/**"
+      - ".github/workflows/cloudflare-worker-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    name: Validate catalog Worker syntax and routes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out PR
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check Worker JavaScript syntax
+        run: node --check cloudflare-admin-worker/worker.js
+      - name: Verify all GitHub source routes are present
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'path.match(/^\\/v1\\/admin\\/source\\/(sports|iptv|extra-iptv)$/)' cloudflare-admin-worker/worker.js
