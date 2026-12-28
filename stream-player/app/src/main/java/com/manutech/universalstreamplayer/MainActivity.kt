@@ -3051,7 +3051,7 @@ class MainActivity : AppCompatActivity() {
     ): Pair<List<ExtensionRuntime.ProviderSearchResult>, List<String>> {
         val tasks = providers.map { provider ->
             java.util.concurrent.CompletableFuture.supplyAsync({
-                runCatching { ExtensionRuntime.search(provider, query) }
+                runCatching { runSuspendBlocking { ExtensionRuntime.search(provider, query) } }
                     .onFailure { android.util.Log.w("UltimateHomeSearch", "Search failed for $provider", it) }
             }, homeSearchExecutor)
         }
