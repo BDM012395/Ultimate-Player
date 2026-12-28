@@ -165,7 +165,7 @@ export default {
         return json({ok:true,id,encrypted:true});
       } catch(error) { return json({error:String(error.message||error)},400); }
     }
-    const sourceMatch=path.match(/^\\/v1\\/admin\\/source\\/(sports|iptv|extra-iptv)$/);
+    const sourceMatch=path.match(/^\/v1\/admin\/source\/(sports|iptv|extra-iptv)$/);
     if(sourceMatch && ["GET","PUT"].includes(request.method)) {
       if(!env.ADMIN_API_KEY || !env.GITHUB_TOKEN) return json({error:"Worker secrets are not configured."},503);
       if(!authorized(request,env)) return json({error:"Unauthorized"},401);
@@ -174,7 +174,7 @@ export default {
       try {
         if(request.method==="GET") {
           const file=await githubRequest(env,"GET",null,sourcePath);
-          const content=decodeBase64Utf8(file.content.replace(/\\n/g,""));
+          const content=decodeBase64Utf8(file.content.replace(/\n/g,""));
           return json({path:sourcePath,sha:file.sha,content});
         }
         const incoming=await request.json();
@@ -194,7 +194,7 @@ export default {
           throw new Error("Playlist must start with #EXTM3U.");
         }
         const current=await githubRequest(env,"GET",null,sourcePath);
-        const saved=await githubRequest(env,"PUT",{message:"Admin: publish "+sourcePath,content:encodeBase64Utf8(content.endsWith("\\n")?content:content+"\\n"),sha:current.sha,branch:BRANCH},sourcePath);
+        const saved=await githubRequest(env,"PUT",{message:"Admin: publish "+sourcePath,content:encodeBase64Utf8(content.endsWith("\n")?content:content+"\n"),sha:current.sha,branch:BRANCH},sourcePath);
         return json({ok:true,path:sourcePath,commit:saved.commit?.sha||null});
       } catch(error) { return json({error:String(error.message||error)},400); }
     }
