@@ -2766,9 +2766,11 @@ class MainActivity : AppCompatActivity() {
                                         }.build())
                                     }
                                     card.setOnClickListener {
-                                        resolveHomeProviderResult(
+                                        showHomeItemDetails(
                                             ExtensionRuntime.ProviderSearchResult(
-                                                item.providerName, item.title, item.url, item.posterUrl, item.mediaType
+                                                item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
+                                                item.posterHeaders, item.backgroundPosterUrl, item.logoUrl,
+                                                item.year, item.quality, item.plot
                                             )
                                         )
                                     }
@@ -3007,8 +3009,12 @@ class MainActivity : AppCompatActivity() {
                                             setPadding(0, dp(5), 0, 0)
                                         })
                                         resultCard.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-                                        item.posterUrl?.takeIf { it.isNotBlank() }?.let { imageUrl ->
+                                        (item.posterUrl ?: item.backgroundPosterUrl)?.takeIf { it.isNotBlank() }?.let { imageUrl ->
+                                            val searchHeaders = Headers.Builder().apply {
+                                                item.posterHeaders.forEach { (key, value) -> add(key, value) }
+                                            }.build()
                                             poster.load(imageUrl, ImageRequest.Builder(this@MainActivity).apply {
+                                                headers(searchHeaders)
                                                 crossfade(true)
                                                 memoryCachePolicy(CachePolicy.ENABLED)
                                                 diskCachePolicy(CachePolicy.ENABLED)
@@ -3019,7 +3025,7 @@ class MainActivity : AppCompatActivity() {
                                         resultCard.setOnClickListener {
                                             results.visibility = View.GONE
                                             searchBox.clearFocus()
-                                            resolveHomeProviderResult(item)
+                                            showHomeItemDetails(item)
                                         }
                                         results.addView(resultCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
                                     }
@@ -3090,6 +3096,75 @@ class MainActivity : AppCompatActivity() {
             override val context = EmptyCoroutineContext
             override fun resumeWith(result: Result<T>) { callback(result) }
         })
+    }
+
+    private fun showHomeItemDetails(item: ExtensionRuntime.ProviderSearchResult) {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        val backdrop = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(0xFF303846.toInt())
+            contentDescription = "${item.title} background"
+        }
+        content.addView(backdrop, LinearLayout.LayoutParams(-1, dp(170)))
+        val backdropUrl = item.backgroundPosterUrl ?: item.posterUrl
+        if (!backdropUrl.isNullOrBlank()) {
+            val imageHeaders = Headers.Builder().apply {
+                item.posterHeaders.forEach { (key, value) -> add(key, value) }
+            }.build()
+            backdrop.load(backdropUrl, ImageRequest.Builder(this).apply {
+                headers(imageHeaders)
+                crossfade(true)
+                memoryCachePolicy(CachePolicy.ENABLED)
+                diskCachePolicy(CachePolicy.ENABLED)
+                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+            }.build())
+        }
+        item.logoUrl?.takeIf { it.isNotBlank() }?.let { logoUrl ->
+            val logo = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "${item.title} logo"
+            }
+            content.addView(logo, LinearLayout.LayoutParams(-1, dp(66)).apply {
+                topMargin = dp(8)
+            })
+            logo.load(logoUrl) {
+                crossfade(true)
+                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+            }
+        }
+        content.addView(TextView(this).apply {
+            text = item.title
+            textSize = 19f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(0, dp(10), 0, dp(5))
+        })
+        content.addView(TextView(this).apply {
+            text = listOfNotNull(item.providerName, item.mediaType, item.year, item.quality).joinToString(" · ")
+            textSize = 12f
+            setTextColor(0xFFD9C6E8.toInt())
+        })
+        item.plot?.takeIf { it.isNotBlank() }?.let { plot ->
+            content.addView(TextView(this).apply {
+                text = plot
+                textSize = 14f
+                setTextColor(0xFFE0E5EC.toInt())
+                setPadding(0, dp(10), 0, dp(8))
+            })
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Details")
+            .setView(content)
+            .setPositiveButton("PLAY") { _, _ -> resolveHomeProviderResult(item) }
+            .setNegativeButton("CLOSE", null)
+            .show()
     }
 
     private fun resolveHomeProviderResult(item: ExtensionRuntime.ProviderSearchResult) {
