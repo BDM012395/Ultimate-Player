@@ -2674,52 +2674,71 @@ class MainActivity : AppCompatActivity() {
             feedLoading = true
             val requestGeneration = feedGeneration
             val requestedPage = if (append) feedPage + 1 else 1
-            feed.addView(TextView(this).apply {
+            val loading = TextView(this).apply {
                 text = if (requestedPage == 1) "होम कंटेंट लोड हो रहा है…" else "अगला पेज लोड हो रहा है…"
                 setTextColor(0xFFD9C6E8.toInt())
                 setPadding(dp(12), dp(12), dp(12), dp(12))
                 tag = "home-feed-loading"
-            })
+            }
+            feed.addView(loading)
             val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
-            homeFeedExecutor.execute {
-                // Provider calls are independent; a slow provider no longer serializes the whole feed.
-                val outcomes = java.util.concurrent.ConcurrentHashMap<String, List<ExtensionRuntime.HomePageSection>>()
-                val failures = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-                val tasks = providers.map { provider ->
-                    java.util.concurrent.CompletableFuture.runAsync({
-                        runCatching { runSuspendBlocking { ExtensionRuntime.getMainPage(provider, requestedPage) } }
-                            .onSuccess { outcomes[provider] = it }
-                            .onFailure {
-                                failures.add(provider)
-                                android.util.Log.w("UltimateHomeFeed", "getMainPage failed for $provider page $requestedPage", it)
-                            }
-                    })
-                }
-                java.util.concurrent.CompletableFuture.allOf(*tasks.toTypedArray()).join()
-                val orderedOutcomes = providers.mapNotNull { provider -> outcomes[provider]?.let { provider to it } }
+            if (providers.isEmpty()) {
+                feedLoading = false
+                loading.text = "कोई CloudStream Provider उपलब्ध नहीं है।"
+                return
+            }
+            val remaining = java.util.concurrent.atomic.AtomicInteger(providers.size)
+            val cardCount = java.util.concurrent.atomic.AtomicInteger(0)
+            val hasNext = java.util.concurrent.atomic.AtomicBoolean(false)
+            val anySuccess = java.util.concurrent.atomic.AtomicBoolean(false)
+
+            fun finishProvider() {
+                if (remaining.decrementAndGet() != 0) return
                 runOnUiThread {
                     if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
-                    (0 until feed.childCount).map { feed.getChildAt(it) }
-                        .filter { it.tag == "home-feed-loading" }.forEach { feed.removeView(it) }
                     feedLoading = false
-                    if (!append) feedPage = requestedPage else feedPage = requestedPage
-                    feedHasNext = orderedOutcomes.any { (_, sections) -> sections.any { it.hasNext } }
-                    var cardCount = 0
-                    orderedOutcomes.forEach { (provider, sections) ->
-                        sections.forEach { section ->
-                            val visibleItems = section.items.filter { item ->
-                                feedSeen.add(provider + "|" + section.name + "|" + item.url)
-                            }
-                            if (visibleItems.isNotEmpty()) {
+                    feedPage = requestedPage
+                    feedHasNext = hasNext.get()
+                    feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
+                    if (cardCount.get() == 0 && requestedPage == 1) {
+                        feed.addView(TextView(this).apply {
+                            text = if (anySuccess.get()) "चुने हुए Providers ने Homepage Content नहीं दिया।"
+                                   else "Provider Home Feed लोड नहीं हो पाया। Provider और Internet connection जाँचें।"
+                            setTextColor(0xFFD9C6E8.toInt())
+                            setPadding(dp(12), dp(16), dp(12), dp(16))
+                        })
+                    } else if (!feedHasNext) {
+                        feed.addView(TextView(this).apply {
+                            text = "अभी के लिए इतना ही कंटेंट उपलब्ध है।"
+                            setTextColor(0xFFB8C0CC.toInt())
+                            setPadding(dp(12), dp(14), dp(12), dp(14))
+                        })
+                    }
+                }
+            }
+
+            providers.forEach { provider ->
+                homeFeedExecutor.execute {
+                    try {
+                        ExtensionRuntime.getMainPageProgressive(provider, requestedPage) { section ->
+                            anySuccess.set(true)
+                            if (section.hasNext) hasNext.set(true)
+                            runOnUiThread {
+                                if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                                val visibleItems = section.items.filter { item ->
+                                    feedSeen.add(provider + "|" + section.name + "|" + item.url)
+                                }
+                                if (visibleItems.isEmpty()) return@runOnUiThread
+                                feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
                                 feed.addView(TextView(this).apply {
-                                    text = section.name
+                                    text = if (selectedProvider == "All Providers") provider + " · " + section.name else section.name
                                     textSize = 17f
                                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                                     setTextColor(0xFFD6A84B.toInt())
                                     setPadding(dp(4), dp(16), dp(4), dp(7))
                                 })
                                 visibleItems.forEach { item ->
-                                    cardCount++
+                                    cardCount.incrementAndGet()
                                     val card = LinearLayout(this).apply {
                                         orientation = LinearLayout.HORIZONTAL
                                         gravity = android.view.Gravity.CENTER_VERTICAL
@@ -2731,11 +2750,10 @@ class MainActivity : AppCompatActivity() {
                                     val poster = ImageView(this).apply {
                                         scaleType = ImageView.ScaleType.CENTER_CROP
                                         setBackgroundColor(0xFF303846.toInt())
-                                        contentDescription = "${item.title} poster"
+                                        contentDescription = item.title + " poster"
                                     }
-                                    val posterWidth = if (section.items.any { it.horizontalImages }) dp(132) else dp(104)
-                                    val posterHeight = if (section.items.any { it.horizontalImages }) dp(82) else dp(146)
-                                    card.addView(poster, LinearLayout.LayoutParams(posterWidth, posterHeight))
+                                    val horizontal = item.horizontalImages
+                                    card.addView(poster, LinearLayout.LayoutParams(if (horizontal) dp(132) else dp(104), if (horizontal) dp(82) else dp(146)))
                                     val details = LinearLayout(this).apply {
                                         orientation = LinearLayout.VERTICAL
                                         setPadding(dp(12), dp(2), dp(2), dp(2))
@@ -2792,20 +2810,10 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                    }
-                    if (cardCount == 0 && feedPage == 1) {
-                        feed.addView(TextView(this).apply {
-                            text = if (outcomes.isEmpty()) "Provider Home Feed लोड नहीं हो पाया। Provider और Internet connection जाँचें।"
-                                   else "चुने हुए Providers ने Homepage Content नहीं दिया।"
-                            setTextColor(0xFFD9C6E8.toInt())
-                            setPadding(dp(12), dp(16), dp(12), dp(16))
-                        })
-                    } else if (!feedHasNext) {
-                        feed.addView(TextView(this).apply {
-                            text = "अभी के लिए इतना ही कंटेंट उपलब्ध है।"
-                            setTextColor(0xFFB8C0CC.toInt())
-                            setPadding(dp(12), dp(14), dp(12), dp(14))
-                        })
+                    } catch (error: Throwable) {
+                        android.util.Log.w("UltimateHomeFeed", "getMainPage failed for " + provider + " page " + requestedPage, error)
+                    } finally {
+                        finishProvider()
                     }
                 }
             }
