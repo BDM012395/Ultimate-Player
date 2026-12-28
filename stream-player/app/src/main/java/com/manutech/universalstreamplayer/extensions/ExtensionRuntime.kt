@@ -559,8 +559,14 @@ object ExtensionRuntime {
 
     private fun readProperty(target: Any, name: String): Any? {
         val suffix = name.replaceFirstChar { it.uppercase() }
+        // Kotlin Boolean properties declared as "isX" expose an exact JVM
+        // accessor named "isX()" (not "isIsX()"). Check it before bean getters.
         val getter = target.javaClass.methods.firstOrNull {
-            it.parameterCount == 0 && (it.name == "get$suffix" || it.name == "is$suffix")
+            it.parameterCount == 0 && (
+                it.name == name ||
+                it.name == "get$suffix" ||
+                it.name == "is$suffix"
+            )
         }
         if (getter != null) return getter.invoke(target)
         return runCatching {
