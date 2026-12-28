@@ -359,7 +359,7 @@ object ExtensionRuntime {
             responseItems.forEach { pageList ->
                 if (pageList == null) return@forEach
                 val sectionName = (readProperty(pageList, "name") as? String).orEmpty().ifBlank { name }
-                val sectionHorizontal = readProperty(pageList, "horizontalImages") as? Boolean ?: horizontal
+                val sectionHorizontal = readProperty(pageList, "isHorizontalImages") as? Boolean ?: horizontal
                 val items = (readProperty(pageList, "list") as? Iterable<*>)?.mapNotNull { item ->
                     if (item == null) return@mapNotNull null
                     val title = readProperty(item, "name") as? String ?: return@mapNotNull null
