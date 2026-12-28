@@ -371,6 +371,12 @@ class ExtensionsActivity : AppCompatActivity() {
 
     private fun showLoadedProviders(names: List<String>) {
         providerSection.removeViews(1, (providerSection.childCount - 1).coerceAtLeast(0))
+        ExtensionRuntime.loadFailures().forEach { failure ->
+            providerSection.addView(label(
+                "${failure.packageName}: ${failure.message}",
+                12, 0xFFFFB6B6.toInt()
+            ))
+        }
         val providers = runCatching { ExtensionRuntime.providerNames() }.getOrDefault(emptyList())
         if (providers.isEmpty()) {
             providerSection.addView(label("No providers loaded yet. Install a compatible extension above.", 13, 0xFFB8C0CC.toInt()))

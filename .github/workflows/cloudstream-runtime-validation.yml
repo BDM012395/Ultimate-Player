@@ -5,6 +5,7 @@ on:
   pull_request:
     branches:
       - "main"
+      - "feature/cloudstream-runtime-foundation"
     paths:
       - "stream-player/**"
       - "cloudstream-upstream"
@@ -55,6 +56,16 @@ jobs:
           ./gradlew --no-daemon :library:assemble :library:publishToMavenLocal
           test -s "$HOME/.m2/repository/com/lagradost/api/library-android/1.0.1/library-android-1.0.1.pom"
           test -s "$HOME/.m2/repository/com/lagradost/api/library-android/1.0.1/library-android-1.0.1.module"
+
+      - name: Run CloudStream Android runtime smoke tests
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            cd stream-player
+            gradle --no-daemon --stacktrace --console=plain connectedDebugAndroidTest
 
       - name: Configure NOVA signing
         env:

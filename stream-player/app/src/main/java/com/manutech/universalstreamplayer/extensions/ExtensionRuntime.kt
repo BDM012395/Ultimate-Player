@@ -62,7 +62,14 @@ object ExtensionRuntime {
         internal val classLoader: ClassLoader
     )
 
+    /** A non-fatal startup failure retained so the Extensions screen can explain why a package did not load. */
+    data class LoadFailure(
+        val packageName: String,
+        val message: String
+    )
+
     private val loaded = ConcurrentHashMap<String, LoadedExtension>()
+    private val loadFailures = ConcurrentHashMap<String, LoadFailure>()
     private const val BASE_PLUGIN = "com.lagradost.cloudstream3.plugins.BasePlugin"
     private const val API_HOLDER = "com.lagradost.cloudstream3.APIHolder"
 
@@ -158,8 +165,24 @@ object ExtensionRuntime {
             val previousHash = File(directory, hashFile.name + ".previous")
 
             val current = if (hashFile.isFile) {
-                runCatching { load(context, packageFile, hashFile.readText().trim()) }.getOrNull()
-            } else null
+                try {
+                    load(context, packageFile, hashFile.readText().trim()).also {
+                        loadFailures.remove(packageFile.name)
+                    }
+                } catch (error: Throwable) {
+                    loadFailures[packageFile.name] = LoadFailure(
+                        packageName = packageFile.nameWithoutExtension,
+                        message = error.message?.take(500) ?: error.javaClass.simpleName
+                    )
+                    null
+                }
+            } else {
+                loadFailures[packageFile.name] = LoadFailure(
+                    packageName = packageFile.nameWithoutExtension,
+                    message = "SHA-256 sidecar file is missing."
+                )
+                null
+            }
 
             if (current != null) {
                 // The new version has passed hash verification and runtime loading.
@@ -175,7 +198,18 @@ object ExtensionRuntime {
                 val restoredPackage = previousPackage.renameTo(packageFile)
                 val restoredHash = previousHash.renameTo(hashFile)
                 if (restoredPackage && restoredHash) {
-                    runCatching { load(context, packageFile, hashFile.readText().trim()) }.getOrNull()
+                    try {
+                        load(context, packageFile, hashFile.readText().trim()).also {
+                            loadFailures.remove(packageFile.name)
+                        }
+                    } catch (error: Throwable) {
+                        loadFailures[packageFile.name] = LoadFailure(
+                            packageName = packageFile.nameWithoutExtension,
+                            message = "Last-known-good restore failed: " +
+                                (error.message?.take(400) ?: error.javaClass.simpleName)
+                        )
+                        null
+                    }
                 } else {
                     if (restoredPackage) packageFile.renameTo(previousPackage)
                     if (restoredHash) hashFile.renameTo(previousHash)
@@ -213,6 +247,9 @@ object ExtensionRuntime {
     }
 
     fun loadedExtensions(): List<LoadedExtension> = loaded.values.sortedBy { it.displayName }
+
+    /** Returns startup failures for installed packages without exposing package contents or credentials. */
+    fun loadFailures(): List<LoadFailure> = loadFailures.values.sortedBy { it.packageName }
 
     fun providerNames(): List<String> {
         return providers().mapNotNull { readProperty(it, "name") as? String }.distinct().sorted()
