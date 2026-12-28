@@ -419,7 +419,15 @@ object ExtensionRuntime {
      * for every homepage category declared by the provider. Search is deliberately
      * not used as a fallback: providers without a homepage simply return no sections.
      */
-    suspend fun getMainPage(providerName: String, page: Int): List<HomePageSection> {
+    suspend fun getMainPage(providerName: String, page: Int): List<HomePageSection> =
+        getMainPageProgressive(providerName, page) { }
+
+    /** Emits each completed category immediately; callback order follows completion order. */
+    fun getMainPageProgressive(
+        providerName: String,
+        page: Int,
+        onSection: (HomePageSection) -> Unit
+    ): Boolean {
         require(page >= 1) { "Homepage page numbers start at 1." }
         val provider = findProvider(providerName)
         val entries = (readProperty(provider, "mainPage") as? Iterable<*>)?.filterNotNull().orEmpty()
@@ -431,7 +439,8 @@ object ExtensionRuntime {
         val sequential = readProperty(provider, "sequentialMainPage") as? Boolean ?: false
         val delayMs = (readProperty(provider, "sequentialMainPageDelay") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
 
-        suspend fun fetch(entry: Any): List<HomePageSection> {
+        fun fetch(entry: Any): List<HomePageSection> = runSuspendBlocking {
+            suspend fun fetchSuspending(): List<HomePageSection> {
             val name = readProperty(entry, "name") as? String ?: return emptyList()
             val data = readProperty(entry, "data") as? String ?: return emptyList()
             if (name.isBlank() || data.isBlank()) return emptyList()
@@ -464,27 +473,29 @@ object ExtensionRuntime {
                 }.orEmpty()
                 HomePageSection(providerName, sectionName, items, hasNext)
             }
+            }
+            fetchSuspending()
         }
 
         if (sequential) {
-            val sections = mutableListOf<HomePageSection>()
             entries.forEachIndexed { index, entry ->
-                runCatching { sections.addAll(fetch(entry)) }
+                runCatching { fetch(entry).forEach(onSection) }
                     .onFailure { android.util.Log.w("ExtensionRuntime", "Homepage category failed for $providerName", it) }
                 if (delayMs > 0 && index < entries.lastIndex) Thread.sleep(delayMs.coerceAtMost(5000L))
             }
-            return sections
+            return true
         }
 
         // CloudStream providers default to concurrent homepage-category requests.
         val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(entries.size, 4).coerceAtLeast(1))
+        val completion = java.util.concurrent.ExecutorCompletionService<List<HomePageSection>>(pool)
         return try {
-            val futures = entries.map { entry ->
-                pool.submit<List<HomePageSection>> { runCatching { runSuspendBlocking { fetch(entry) } }
+            entries.forEach { entry -> completion.submit<List<HomePageSection>> { fetch(entry) } }
+            repeat(entries.size) {
+                runCatching { completion.take().get().forEach(onSection) }
                     .onFailure { android.util.Log.w("ExtensionRuntime", "Homepage category failed for $providerName", it) }
-                    .getOrDefault(emptyList()) }
             }
-            futures.flatMap { it.get() }
+            true
         } finally {
             pool.shutdownNow()
         }
