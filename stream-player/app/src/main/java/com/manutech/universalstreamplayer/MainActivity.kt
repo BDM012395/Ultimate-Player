@@ -1537,7 +1537,10 @@ class MainActivity : AppCompatActivity() {
             homeProviderNames = providerInfos.map { it.name }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                val choices = listOf(ExtensionRuntime.ProviderInfo("All Providers", null, "All installed providers")) + providerInfos
+                val choices = listOf(
+                ExtensionRuntime.ProviderInfo("None", null, "Do not load provider homepage"),
+                ExtensionRuntime.ProviderInfo("All Providers", null, "All installed providers")
+            ) + providerInfos
                 val adapter = object : ArrayAdapter<ExtensionRuntime.ProviderInfo>(
                     this, android.R.layout.simple_spinner_item, choices
                 ) {
@@ -2640,13 +2643,13 @@ class MainActivity : AppCompatActivity() {
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val searchBox = findViewById<EditText>(R.id.home_search_box)
         val providerSpinner = findViewById<Spinner>(R.id.home_provider_spinner)
-        val modeSpinner = findViewById<Spinner>(R.id.home_mode_spinner)
+        findViewById<Spinner>(R.id.home_mode_spinner).visibility = View.GONE
         val results = findViewById<LinearLayout>(R.id.home_search_results)
         val feed = findViewById<LinearLayout>(R.id.home_feed_container)
         val handler = android.os.Handler(mainLooper)
         var pending: Runnable? = null
         var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
-        var selectedMode = homeProviderPrefs.getString("home_mode", "Home Feed") ?: "Home Feed"
+        // Search remains available independently; provider choice controls homepage loading.
         var feedPage = 0
         var feedLoading = false
         var feedGeneration = 0
@@ -2654,7 +2657,7 @@ class MainActivity : AppCompatActivity() {
         val feedSeen = mutableSetOf<String>()
 
         fun loadHomeFeed(append: Boolean) {
-            if (selectedMode != "Home Feed") return
+            if (selectedProvider == "None") return
             if (append && (feedLoading || !feedHasNext)) return
             if (!append) {
                 feedGeneration++
@@ -2798,31 +2801,24 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun applyHomeMode() {
-            results.visibility = View.GONE
-            when (selectedMode) {
-                "Home Feed" -> {
-                    searchBox.visibility = View.GONE
-                    feed.visibility = View.VISIBLE
-                    providerSpinner.visibility = View.VISIBLE
-                    if (feed.childCount == 0) loadHomeFeed(false)
-                }
-                "Search" -> {
-                    feed.visibility = View.GONE
-                    searchBox.visibility = View.VISIBLE
-                    providerSpinner.visibility = View.VISIBLE
-                }
-                else -> {
-                    feed.visibility = View.GONE
-                    searchBox.visibility = View.GONE
-                    providerSpinner.visibility = View.GONE
-                }
+            searchBox.visibility = View.VISIBLE
+            providerSpinner.visibility = View.VISIBLE
+            feed.visibility = if (selectedProvider == "None") View.GONE else View.VISIBLE
+            if (selectedProvider == "None") {
+                feed.removeAllViews()
+                results.visibility = if (searchBox.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            } else if (feed.childCount == 0) {
+                loadHomeFeed(false)
             }
         }
 
         fun updateProviderChoices(infos: List<ExtensionRuntime.ProviderInfo>) {
             val providerInfos = infos.distinctBy { it.name }.sortedBy { it.name }
             homeProviderNames = providerInfos.map { it.name }
-            val choices = listOf(ExtensionRuntime.ProviderInfo("All Providers", null, "All installed providers")) + providerInfos
+            val choices = listOf(
+                ExtensionRuntime.ProviderInfo("None", null, "Do not load provider homepage"),
+                ExtensionRuntime.ProviderInfo("All Providers", null, "All installed providers")
+            ) + providerInfos
             val adapter = object : ArrayAdapter<ExtensionRuntime.ProviderInfo>(
                 this, android.R.layout.simple_spinner_item, choices
             ) {
@@ -2863,37 +2859,21 @@ class MainActivity : AppCompatActivity() {
             if (choices.none { it.name == selectedProvider }) selectedProvider = "All Providers"
             providerSpinner.setSelection(choices.indexOfFirst { it.name == selectedProvider }.coerceAtLeast(0), false)
             homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
-            if (selectedMode == "Home Feed" && homeProviderNames.isNotEmpty()) loadHomeFeed(false)
+            applyHomeMode()
+            if (selectedProvider != "None" && homeProviderNames.isNotEmpty()) loadHomeFeed(false)
         }
 
-        modeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, listOf("Home Feed", "Search", "None")).also {
-            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        modeSpinner.setSelection(listOf("Home Feed", "Search", "None").indexOf(selectedMode).coerceAtLeast(0), false)
-        modeSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                selectedMode = parent?.getItemAtPosition(position)?.toString() ?: "Home Feed"
-                homeProviderPrefs.edit().putString("home_mode", selectedMode).apply()
-                if (selectedMode == "Home Feed") {
-                    feedPage = 0
-                    feedHasNext = true
-                    loadHomeFeed(false)
-                }
-                applyHomeMode()
-            }
-        }
+        // None is the first option in the existing provider selector.
 
         providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 selectedProvider = (parent?.getItemAtPosition(position) as? ExtensionRuntime.ProviderInfo)?.name ?: "All Providers"
                 homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
-                if (selectedMode == "Home Feed") {
-                    feedPage = 0
-                    feedHasNext = true
-                    loadHomeFeed(false)
-                }
+                feedPage = 0
+                feedHasNext = true
+                applyHomeMode()
+                if (selectedProvider != "None") loadHomeFeed(false)
                 searchBox.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { query ->
                     searchBox.setText(query)
                     searchBox.setSelection(query.length)
@@ -2913,7 +2893,7 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 pending?.let { handler.removeCallbacks(it) }
-                if (selectedMode != "Search") return
+                // Keep the existing search box behavior unchanged.
                 val query = s?.toString()?.trim().orEmpty()
                 val generation = ++homeSearchGeneration
                 val task = Runnable {
@@ -3057,7 +3037,7 @@ class MainActivity : AppCompatActivity() {
         })
         applyHomeMode()
         rootScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-            if (selectedMode == "Home Feed" && rootScroll.getChildAt(0) != null) {
+            if (selectedProvider != "None" && rootScroll.getChildAt(0) != null) {
                 val child = rootScroll.getChildAt(0)
                 if (scrollY + rootScroll.height >= child.height - dp(420)) loadHomeFeed(true)
             }
