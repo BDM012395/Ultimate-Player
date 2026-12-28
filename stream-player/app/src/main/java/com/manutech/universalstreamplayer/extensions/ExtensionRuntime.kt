@@ -1,5 +1,6 @@
 package com.manutech.universalstreamplayer.extensions
 
+import android.app.Activity
 import android.content.Context
 import android.content.res.AssetManager
 import android.content.res.Resources
@@ -77,6 +78,7 @@ object ExtensionRuntime {
         // Initialize the Android-specific CloudStream API context before extension
         // code runs; the JVM target intentionally has a no-op context bridge.
         com.lagradost.api.setContext(context.applicationContext)
+        (context as? Activity)?.let { com.lagradost.cloudstream3.CommonActivity.setActivityInstance(it) }
         val extensionsDir = File(context.filesDir, "extensions").canonicalFile
         val canonicalFile = packageFile.canonicalFile
         require(canonicalFile.parentFile == extensionsDir) {
