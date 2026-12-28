@@ -24,6 +24,7 @@
   <Spinner android:id="@+id/home_provider_spinner" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginBottom="6dp" android:backgroundTint="#D6A84B"/>
   <EditText android:id="@+id/home_search_box" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginBottom="8dp" android:hint="🔎  चैनल, रामायण, क्रिकेट या वीडियो खोजें..." android:singleLine="true" android:imeOptions="actionSearch" android:inputType="text" android:paddingStart="14dp" android:paddingEnd="14dp" android:textColor="#FFFFFF" android:textColorHint="#C6B8D0" android:backgroundTint="#D6A84B"/>
   <LinearLayout android:id="@+id/home_search_results" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone" android:paddingBottom="8dp"/>
+  <LinearLayout android:id="@+id/home_feed_container" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="12dp"/>
   <FrameLayout android:id="@+id/player_container" android:layout_width="match_parent" android:layout_height="230dp" android:layout_marginTop="4dp" android:background="#160F1C" android:visibility="gone">
    <androidx.media3.ui.PlayerView android:id="@+id/player_view" android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="#000000" app:use_controller="true" app:show_buffering="when_playing" app:resize_mode="fit" app:surface_type="texture_view"  app:controller_layout_id="@layout/nova_player_controls"/>
