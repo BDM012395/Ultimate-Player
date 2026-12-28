@@ -5942,12 +5942,12 @@ class MainActivity : AppCompatActivity() {
         val homeFeed = findViewById<View>(R.id.home_feed_container)
         val homeProvider = findViewById<View>(R.id.home_provider_spinner)
         val homeMode = findViewById<View>(R.id.home_mode_spinner)
-        val selectedHomeMode = homeProviderPrefs.getString("home_mode", "Home Feed") ?: "Home Feed"
-        homeMode.visibility = View.VISIBLE
-        homeSearch.visibility = if (selectedHomeMode == "Search") View.VISIBLE else View.GONE
-        homeResults.visibility = if (selectedHomeMode == "Search" && homeSearch.text.toString().isNotBlank()) View.VISIBLE else View.GONE
-        homeFeed.visibility = if (selectedHomeMode == "Home Feed") View.VISIBLE else View.GONE
-        homeProvider.visibility = if (selectedHomeMode == "None") View.GONE else View.VISIBLE
+        val selectedHomeProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+        homeMode.visibility = View.GONE
+        homeSearch.visibility = View.VISIBLE
+        homeResults.visibility = if (homeSearch.text.toString().isNotBlank()) View.VISIBLE else View.GONE
+        homeFeed.visibility = if (selectedHomeProvider == "None") View.GONE else View.VISIBLE
+        homeProvider.visibility = View.VISIBLE
         rootScroll.post { rootScroll.requestLayout(); rootContent.requestLayout() }
         status.text = "Ready to play"
         setIntent(android.content.Intent(this, MainActivity::class.java).apply {
