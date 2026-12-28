@@ -3178,8 +3178,8 @@ class MainActivity : AppCompatActivity() {
                         AlertDialog.Builder(this).setTitle("No episodes found")
                             .setMessage("इस provider ने कोई episode सूची नहीं दी।").setPositiveButton("OK", null).show()
                     } else {
-                        val labels = episodes.map { ep -> "S\${ep.season ?: "?"} · E\${ep.episode ?: "?"} · \${ep.name}" }.toTypedArray()
-                        AlertDialog.Builder(this).setTitle("IMPORT \${episodes.size} EPISODES")
+                        val labels = episodes.map { ep -> "S${ep.season ?: "?"} · E${ep.episode ?: "?"} · ${ep.name}" }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle("IMPORT ${episodes.size} EPISODES")
                             .setMessage("हर episode अलग resolve और encrypt होगा। पूरी सूची जोड़ने के लिए BULK IMPORT चुनें।")
                             .setItems(labels) { _, index ->
                                 val ep = episodes[index]
@@ -3206,7 +3206,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val progress = AlertDialog.Builder(this).setTitle("BULK SERIES IMPORT")
-            .setMessage("0 / \${episodes.size} episodes processed…").setCancelable(false).create()
+            .setMessage("0 / ${episodes.size} episodes processed…").setCancelable(false).create()
         progress.show()
         Thread {
             try {
@@ -3248,15 +3248,15 @@ class MainActivity : AppCompatActivity() {
                         items.put(entry)
                         saved++
                     } catch (error: Exception) {
-                        failures.add("S\${episode.season ?: "?"}E\${episode.episode ?: index + 1}: \${error.message ?: error.javaClass.simpleName}")
+                        failures.add("S${episode.season ?: "?"}E${episode.episode ?: index + 1}: ${error.message ?: error.javaClass.simpleName}")
                     }
-                    runOnUiThread { progress.setMessage("\$saved / \${episodes.size} episodes processed…") }
+                    runOnUiThread { progress.setMessage("$saved / ${episodes.size} episodes processed…") }
                 }
                 group.put("items", items)
                 if (saved > 0) adminRequest(endpoint, key, "PUT", catalog)
                 runOnUiThread {
                     progress.dismiss()
-                    val report = "Saved: \$saved / \${episodes.size} episodes." +
+                    val report = "Saved: $saved / ${episodes.size} episodes." +
                         if (failures.isEmpty()) "\nCatalog publish completed." else "\n\nFailed:\n" + failures.take(12).joinToString("\n")
                     AlertDialog.Builder(this).setTitle("SERIES IMPORT REPORT").setMessage(report).setPositiveButton("OK", null).show()
                     if (saved > 0) refreshRemoteMediaCatalog()
