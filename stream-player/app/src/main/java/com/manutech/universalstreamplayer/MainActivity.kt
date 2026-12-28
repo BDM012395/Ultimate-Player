@@ -3262,9 +3262,42 @@ class MainActivity : AppCompatActivity() {
         homeSearchExecutor.execute {
             runHomeSuspend({ ExtensionRuntime.resolve(item.providerName, item.url) }) { result ->
                 runOnUiThread {
-                    result.onFailure {
-                        AlertDialog.Builder(this).setTitle("Source resolution failed")
-                            .setMessage(it.message ?: it.javaClass.simpleName).setPositiveButton("OK", null).show()
+                    result.onFailure { error ->
+                        // Series LoadResponses expose episodes rather than a movie dataUrl.
+                        // If ordinary resolution reports missing playback data, load the
+                        // episode list and let the user choose an episode to resolve.
+                        if (error.message?.contains("no playback data", ignoreCase = true) == true) {
+                            homeSearchExecutor.execute {
+                                val episodeResult = runCatching {
+                                    runSuspendBlocking { ExtensionRuntime.loadSeriesEpisodes(item.providerName, item.url) }
+                                }
+                                runOnUiThread {
+                                    episodeResult.onSuccess { episodes ->
+                                        if (episodes.isEmpty()) {
+                                            AlertDialog.Builder(this).setTitle("Series episodes unavailable")
+                                                .setMessage("Provider ने playback data या episode list नहीं दी।")
+                                                .setPositiveButton("OK", null).show()
+                                        } else {
+                                            val labels = episodes.map { ep ->
+                                                "S${ep.season ?: "?"} · E${ep.episode ?: "?"} · ${ep.name}"
+                                            }.toTypedArray()
+                                            AlertDialog.Builder(this).setTitle("${item.title} · Episodes")
+                                                .setItems(labels) { _, index ->
+                                                    resolveHomeProviderEpisode(item.title, item.providerName, episodes[index].data)
+                                                }
+                                                .setNegativeButton("CLOSE", null).show()
+                                        }
+                                    }.onFailure { episodeError ->
+                                        AlertDialog.Builder(this).setTitle("Source resolution failed")
+                                            .setMessage(episodeError.message ?: error.message ?: error.javaClass.simpleName)
+                                            .setPositiveButton("OK", null).show()
+                                    }
+                                }
+                            }
+                        } else {
+                            AlertDialog.Builder(this).setTitle("Source resolution failed")
+                                .setMessage(error.message ?: error.javaClass.simpleName).setPositiveButton("OK", null).show()
+                        }
                     }.onSuccess { streams ->
                         if (streams.isEmpty()) {
                             AlertDialog.Builder(this).setTitle("No playable streams")
@@ -3279,6 +3312,35 @@ class MainActivity : AppCompatActivity() {
                                 .setItems(labels) { _, index -> playHomeResolvedStream(item.title, streams[index]) }
                                 .setNegativeButton("CLOSE", null).show()
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resolveHomeProviderEpisode(title: String, providerName: String, episodeData: String) {
+        Toast.makeText(this, "Episode source resolve हो रहा है…", Toast.LENGTH_SHORT).show()
+        homeSearchExecutor.execute {
+            val result = runCatching {
+                runSuspendBlocking { ExtensionRuntime.resolveEpisode(providerName, episodeData) }
+            }
+            runOnUiThread {
+                result.onFailure { error ->
+                    AlertDialog.Builder(this).setTitle("Episode resolution failed")
+                        .setMessage(error.message ?: error.javaClass.simpleName).setPositiveButton("OK", null).show()
+                }.onSuccess { streams ->
+                    if (streams.isEmpty()) {
+                        AlertDialog.Builder(this).setTitle("No playable streams")
+                            .setMessage("इस episode के लिए provider ने कोई playable link नहीं दिया।")
+                            .setPositiveButton("OK", null).show()
+                    } else {
+                        val labels = streams.map { stream ->
+                            listOf(stream.sourceName, stream.quality?.let { "${it}p" }, stream.streamType)
+                                .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+                        }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle(title)
+                            .setItems(labels) { _, index -> playHomeResolvedStream(title, streams[index]) }
+                            .setNegativeButton("CLOSE", null).show()
                     }
                 }
             }
