@@ -8,8 +8,8 @@ android {
         applicationId = "com.manutech.universalplayer.clone"
         minSdk = 23
         targetSdk = 35
-        versionCode = 33
-        versionName = "0.7.26"
+        versionCode = 34
+        versionName = "0.8.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -62,6 +62,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-smoothstreaming:1.5.1")
     implementation("androidx.media3:media3-exoplayer-rtsp:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    // CloudStream-style poster/provider image loading with request headers.
+    implementation("io.coil-kt:coil:2.7.0")
 
     // Use the Android target, not the plain JVM target: it supplies the real
     // Android Context bridge required by CloudStream-compatible providers.

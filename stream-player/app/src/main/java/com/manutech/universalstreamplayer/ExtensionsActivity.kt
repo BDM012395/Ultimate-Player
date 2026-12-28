@@ -85,7 +85,7 @@ class ExtensionsActivity : AppCompatActivity() {
 
         setBusy("Loading installed providers…")
         worker.execute {
-            val loadResult = runCatching { ExtensionRuntime.loadInstalled(applicationContext) }
+            val loadResult = runCatching { ExtensionRuntime.loadInstalled(this@ExtensionsActivity) }
             mainHandler.post {
                 if (isFinishing || isDestroyed) return@post
                 val loaded = loadResult.getOrElse { error ->

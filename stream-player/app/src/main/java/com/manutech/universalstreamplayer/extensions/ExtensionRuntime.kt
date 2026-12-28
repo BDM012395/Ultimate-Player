@@ -1,5 +1,6 @@
 package com.manutech.universalstreamplayer.extensions
 
+import android.app.Activity
 import android.content.Context
 import android.content.res.AssetManager
 import android.content.res.Resources
@@ -15,6 +16,11 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
 import org.json.JSONObject
 
@@ -28,7 +34,13 @@ object ExtensionRuntime {
         val title: String,
         val url: String,
         val posterUrl: String?,
-        val mediaType: String?
+        val mediaType: String?,
+        val posterHeaders: Map<String, String> = emptyMap(),
+        val backgroundPosterUrl: String? = null,
+        val logoUrl: String? = null,
+        val year: String? = null,
+        val quality: String? = null,
+        val plot: String? = null
     )
 
     data class ResolvedSubtitle(
@@ -71,6 +83,7 @@ object ExtensionRuntime {
         // Initialize the Android-specific CloudStream API context before extension
         // code runs; the JVM target intentionally has a no-op context bridge.
         com.lagradost.api.setContext(context.applicationContext)
+        (context as? Activity)?.let { com.lagradost.cloudstream3.CommonActivity.setActivityInstance(it) }
         val extensionsDir = File(context.filesDir, "extensions").canonicalFile
         val canonicalFile = packageFile.canonicalFile
         require(canonicalFile.parentFile == extensionsDir) {
@@ -237,9 +250,47 @@ object ExtensionRuntime {
                 title = title,
                 url = url,
                 posterUrl = readProperty(item, "posterUrl") as? String,
-                mediaType = readProperty(item, "type")?.toString()
+                mediaType = readProperty(item, "type")?.toString(),
+                posterHeaders = stringHeaders(readProperty(item, "posterHeaders")),
+                backgroundPosterUrl = readProperty(item, "backgroundPosterUrl") as? String,
+                logoUrl = readProperty(item, "logoUrl") as? String,
+                year = readProperty(item, "year")?.toString(),
+                quality = readProperty(item, "quality")?.toString(),
+                plot = readProperty(item, "plot") as? String
             )
         }
+    }
+
+    data class SeriesEpisode(
+        val name: String,
+        val data: String,
+        val season: Int?,
+        val episode: Int?,
+        val posterUrl: String?,
+        val description: String?
+    )
+
+    suspend fun loadSeriesEpisodes(providerName: String, mediaUrl: String): List<SeriesEpisode> {
+        val provider = findProvider(providerName)
+        val loadMethod = findSuspendMethod(provider, "load", 1)
+        val response = invokeSuspend(provider, loadMethod, arrayOf(mediaUrl))
+            ?: throw IllegalStateException("Provider could not load this title.")
+        val rawEpisodes = readProperty(response, "episodes") as? Iterable<*>
+            ?: throw IllegalStateException("This provider result does not expose a series episode list.")
+        return rawEpisodes.mapNotNull { raw ->
+            if (raw == null) return@mapNotNull null
+            val name = readProperty(raw, "name") as? String ?: return@mapNotNull null
+            val data = readProperty(raw, "data") as? String ?: return@mapNotNull null
+            if (name.isBlank() || data.isBlank()) return@mapNotNull null
+            SeriesEpisode(
+                name = name,
+                data = data,
+                season = (readProperty(raw, "season") as? Number)?.toInt(),
+                episode = (readProperty(raw, "episode") as? Number)?.toInt(),
+                posterUrl = readProperty(raw, "posterUrl") as? String,
+                description = readProperty(raw, "description") as? String
+            )
+        }.sortedWith(compareBy<SeriesEpisode> { it.season ?: Int.MAX_VALUE }.thenBy { it.episode ?: Int.MAX_VALUE }.thenBy { it.name })
     }
 
     suspend fun resolve(providerName: String, mediaUrl: String): List<ResolvedStream> {
@@ -249,7 +300,14 @@ object ExtensionRuntime {
             ?: throw IllegalStateException("Provider could not load this title.")
         val dataUrl = readProperty(loadResponse, "dataUrl") as? String
             ?: throw IllegalStateException("Provider returned no playback data.")
+        return resolveDataUrl(providerName, dataUrl)
+    }
 
+    suspend fun resolveEpisode(providerName: String, episodeData: String): List<ResolvedStream> =
+        resolveDataUrl(providerName, episodeData)
+
+    private suspend fun resolveDataUrl(providerName: String, dataUrl: String): List<ResolvedStream> {
+        val provider = findProvider(providerName)
         val links = Collections.synchronizedList(mutableListOf<ResolvedStream>())
         val subtitles = Collections.synchronizedList(mutableListOf<ResolvedSubtitle>())
         val subtitleCallback: (Any?) -> Unit = { subtitle ->
@@ -310,6 +368,154 @@ object ExtensionRuntime {
         invokeSuspend(provider, method, arrayOf(dataUrl, false, subtitleCallback, linkCallback))
         val resolvedSubtitles = subtitles.toList()
         return links.map { it.copy(subtitles = resolvedSubtitles) }
+    }
+
+
+    data class ProviderInfo(
+        val name: String,
+        val iconUrl: String?,
+        val description: String?
+    )
+
+    data class HomePageItem(
+        val providerName: String,
+        val sectionName: String,
+        val title: String,
+        val url: String,
+        val posterUrl: String?,
+        val posterHeaders: Map<String, String> = emptyMap(),
+        val backgroundPosterUrl: String? = null,
+        val logoUrl: String? = null,
+        val mediaType: String?,
+        val year: String? = null,
+        val quality: String? = null,
+        val plot: String? = null,
+        val horizontalImages: Boolean
+    )
+
+    data class HomePageSection(
+        val providerName: String,
+        val name: String,
+        val items: List<HomePageItem>,
+        val hasNext: Boolean
+    )
+
+    fun providerInfo(): List<ProviderInfo> = providers().mapNotNull { provider ->
+        val name = readProperty(provider, "name") as? String ?: return@mapNotNull null
+        ProviderInfo(
+            name = name,
+            iconUrl = readProperty(provider, "iconUrl") as? String,
+            description = readProperty(provider, "description") as? String
+        )
+    }.distinctBy { it.name }.sortedBy { it.name }
+
+    private fun stringHeaders(value: Any?): Map<String, String> =
+        (value as? Map<*, *>)?.mapNotNull { (key, item) ->
+            if (key is String && item is String) key to item else null
+        }?.toMap() ?: emptyMap()
+
+    /**
+     * Calls CloudStream's real MainAPI.getMainPage(page, MainPageRequest)
+     * for every homepage category declared by the provider. Search is deliberately
+     * not used as a fallback: providers without a homepage simply return no sections.
+     */
+    suspend fun getMainPage(providerName: String, page: Int): List<HomePageSection> {
+        val sections = mutableListOf<HomePageSection>()
+        getMainPageProgressive(providerName, page) { section -> sections.add(section) }
+        return sections
+    }
+
+    /** Emits each completed category immediately; callback order follows completion order. */
+    fun getMainPageProgressive(
+        providerName: String,
+        page: Int,
+        onSection: (HomePageSection) -> Unit
+    ): Boolean {
+        require(page >= 1) { "Homepage page numbers start at 1." }
+        val provider = findProvider(providerName)
+        val entries = (readProperty(provider, "mainPage") as? Iterable<*>)?.filterNotNull().orEmpty()
+        if (entries.isEmpty()) return false
+        val method = findSuspendMethod(provider, "getMainPage", 2)
+        val requestClass = Class.forName("com.lagradost.cloudstream3.MainPageRequest", true, provider.javaClass.classLoader)
+        val constructor = requestClass.constructors.firstOrNull { it.parameterCount == 3 }
+            ?: throw NoSuchMethodException("CloudStream MainPageRequest constructor is unavailable.")
+        val sequential = readProperty(provider, "sequentialMainPage") as? Boolean ?: false
+        val delayMs = (readProperty(provider, "sequentialMainPageDelay") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+
+        fun fetch(entry: Any): List<HomePageSection> = runSuspendBlocking {
+            suspend fun fetchSuspending(): List<HomePageSection> {
+            val name = readProperty(entry, "name") as? String ?: return emptyList()
+            val data = readProperty(entry, "data") as? String ?: return emptyList()
+            if (name.isBlank() || data.isBlank()) return emptyList()
+            val horizontal = readProperty(entry, "horizontalImages") as? Boolean ?: false
+            val request = constructor.newInstance(name, data, horizontal)
+            val response = invokeSuspend(provider, method, arrayOf(page, request)) ?: return emptyList()
+            val responseItems = readProperty(response, "items") as? Iterable<*> ?: return emptyList()
+            val hasNext = readProperty(response, "hasNext") as? Boolean ?: false
+            return responseItems.mapNotNull { pageList ->
+                if (pageList == null) return@mapNotNull null
+                val sectionName = (readProperty(pageList, "name") as? String).orEmpty().ifBlank { name }
+                val sectionHorizontal = readProperty(pageList, "isHorizontalImages") as? Boolean ?: horizontal
+                val items = (readProperty(pageList, "list") as? Iterable<*>)?.mapNotNull { item ->
+                    if (item == null) return@mapNotNull null
+                    val title = readProperty(item, "name") as? String ?: return@mapNotNull null
+                    val url = readProperty(item, "url") as? String ?: return@mapNotNull null
+                    if (title.isBlank() || url.isBlank()) return@mapNotNull null
+                    HomePageItem(
+                        providerName = providerName, sectionName = sectionName, title = title, url = url,
+                        posterUrl = readProperty(item, "posterUrl") as? String,
+                        posterHeaders = stringHeaders(readProperty(item, "posterHeaders")),
+                        backgroundPosterUrl = readProperty(item, "backgroundPosterUrl") as? String,
+                        logoUrl = readProperty(item, "logoUrl") as? String,
+                        mediaType = readProperty(item, "type")?.toString(),
+                        year = readProperty(item, "year")?.toString(),
+                        quality = readProperty(item, "quality")?.toString(),
+                        plot = readProperty(item, "plot") as? String,
+                        horizontalImages = sectionHorizontal
+                    )
+                }.orEmpty()
+                HomePageSection(providerName, sectionName, items, hasNext)
+            }
+            }
+            fetchSuspending()
+        }
+
+        if (sequential) {
+            entries.forEachIndexed { index, entry ->
+                runCatching { fetch(entry).forEach(onSection) }
+                    .onFailure { android.util.Log.w("ExtensionRuntime", "Homepage category failed for $providerName", it) }
+                if (delayMs > 0 && index < entries.lastIndex) Thread.sleep(delayMs.coerceAtMost(5000L))
+            }
+            return true
+        }
+
+        // CloudStream providers default to concurrent homepage-category requests.
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(entries.size, 4).coerceAtLeast(1))
+        val completion = java.util.concurrent.ExecutorCompletionService<List<HomePageSection>>(pool)
+        return try {
+            entries.forEach { entry -> completion.submit { fetch(entry) } }
+            repeat(entries.size) {
+                runCatching { completion.take().get().forEach(onSection) }
+                    .onFailure { android.util.Log.w("ExtensionRuntime", "Homepage category failed for $providerName", it) }
+            }
+            true
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun <T> runSuspendBlocking(block: suspend () -> T): T {
+        val latch = CountDownLatch(1)
+        val result = AtomicReference<Result<T>>()
+        block.startCoroutine(object : Continuation<T> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(value: Result<T>) {
+                result.set(value)
+                latch.countDown()
+            }
+        })
+        if (!latch.await(25, TimeUnit.SECONDS)) throw java.util.concurrent.TimeoutException("Provider homepage category timed out.")
+        return result.get().getOrThrow()
     }
 
     private fun initializeProviderRegistry(context: Context) {

@@ -1,7 +1,7 @@
 {
-  "version": "0.7.26",
-  "versionCode": 33,
+  "version": "0.8.3",
+  "versionCode": 34,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.7.26/Universal-Player.apk",
-  "releaseNotes": "Ultimate Player 0.7.26: unified Manage Catalog foundation, provider/extension runtime foundation, security and signing/build updates. Live Sports provider compatibility and real-device provider/playback checks remain pending for a later update."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.3/Universal-Player.apk",
+  "releaseNotes": "Ultimate Player 0.8.3: progressive CloudStream homepage loading, provider-specific category rows, horizontal/vertical category layouts, and full-screen MORE category grids. Requires real-device verification."
 }

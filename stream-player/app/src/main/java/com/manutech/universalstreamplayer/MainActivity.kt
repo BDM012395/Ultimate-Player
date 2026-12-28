@@ -29,6 +29,10 @@ import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import android.widget.*
+import coil.load
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import okhttp3.Headers
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -139,7 +143,10 @@ class MainActivity : AppCompatActivity() {
         java.util.concurrent.LinkedBlockingQueue(160)
     ) { task -> Thread(task, "iptv-logo-loader").apply { isDaemon = true } }
     private val libraryPrefs by lazy { getSharedPreferences("nova_local_library", MODE_PRIVATE) }
-    private val homeSearchExecutor = Executors.newSingleThreadExecutor()
+    // Independent pools prevent a slow homepage provider from starving title search.
+    private val homeSearchExecutor = Executors.newFixedThreadPool(4) { task -> Thread(task, "home-provider-search").apply { isDaemon = true } }
+    private val homeFeedExecutor = Executors.newFixedThreadPool(5) { task -> Thread(task, "home-provider-feed").apply { isDaemon = true } }
+    private val homeProviderExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "home-provider-discovery").apply { isDaemon = true } }
     @Volatile private var homeSearchGeneration = 0
     @Volatile private var homeProviderNames: List<String> = emptyList()
     private val homeProviderPrefs by lazy { getSharedPreferences("home_provider_selection", MODE_PRIVATE) }
@@ -190,7 +197,7 @@ class MainActivity : AppCompatActivity() {
         manualActionBar?.visibility = View.GONE
         applySavedPlayerLanguageDefaults()
         Thread {
-            runCatching { com.manutech.universalstreamplayer.extensions.ExtensionRuntime.loadInstalled(applicationContext) }
+            runCatching { com.manutech.universalstreamplayer.extensions.ExtensionRuntime.loadInstalled(this@MainActivity) }
                 .onFailure { android.util.Log.e("UltimateExtensions", "Installed provider loading failed", it) }
         }.start()
         pv.controllerShowTimeoutMs = 2500
@@ -1526,19 +1533,52 @@ class MainActivity : AppCompatActivity() {
         val spinner = findViewById<Spinner?>(R.id.home_provider_spinner) ?: return
         homeSearchExecutor.execute {
             val names = runCatching {
-                ExtensionRuntime.loadInstalled(applicationContext)
-                ExtensionRuntime.providerNames()
+                ExtensionRuntime.loadInstalled(this@MainActivity)
+                ExtensionRuntime.providerInfo()
             }.getOrDefault(emptyList())
-            homeProviderNames = names.distinct().sorted()
+            val providerInfos = names.distinctBy { it.name }.sortedBy { it.name }
+            homeProviderNames = providerInfos.map { it.name }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                val choices = listOf("All Providers") + homeProviderNames
-                val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
-                    it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                val choices = listOf(
+                ExtensionRuntime.ProviderInfo("None", null, "Do not load provider homepage"),
+                ExtensionRuntime.ProviderInfo("All Providers", null, "All installed providers")
+            ) + providerInfos
+                val adapter = object : ArrayAdapter<ExtensionRuntime.ProviderInfo>(
+                    this, android.R.layout.simple_spinner_item, choices
+                ) {
+                    private fun row(position: Int, convertView: View?): View {
+                        val info = getItem(position) ?: choices.first()
+                        val container = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = android.view.Gravity.CENTER_VERTICAL
+                            setPadding(dp(8), dp(5), dp(8), dp(5))
+                        }
+                        container.removeAllViews()
+                        val icon = ImageView(this@MainActivity).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            setBackgroundColor(0xFF303846.toInt())
+                        }
+                        container.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)))
+                        info.iconUrl?.takeIf { it.isNotBlank() }?.let { icon.load(it) {
+                            crossfade(true)
+                            placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                            error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                        } }
+                        container.addView(TextView(this@MainActivity).apply {
+                            text = info.name
+                            textSize = 14f
+                            setTextColor(0xFFFFFFFF.toInt())
+                            setPadding(dp(10), 0, 0, 0)
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                        return container
+                    }
+                    override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View = row(position, convertView)
+                    override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View = row(position, convertView)
                 }
                 spinner.adapter = adapter
                 val selected = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
-                spinner.setSelection(choices.indexOf(selected).takeIf { it >= 0 } ?: 0, false)
+                spinner.setSelection(choices.indexOfFirst { it.name == selected }.coerceAtLeast(0), false)
             }
         }
     }
@@ -2606,28 +2646,388 @@ class MainActivity : AppCompatActivity() {
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val searchBox = findViewById<EditText>(R.id.home_search_box)
         val providerSpinner = findViewById<Spinner>(R.id.home_provider_spinner)
+        findViewById<Spinner>(R.id.home_mode_spinner).visibility = View.GONE
         val results = findViewById<LinearLayout>(R.id.home_search_results)
+        val feed = findViewById<LinearLayout>(R.id.home_feed_container)
         val handler = android.os.Handler(mainLooper)
         var pending: Runnable? = null
         var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+        // Search remains available independently; provider choice controls homepage loading.
+        var feedPage = 0
+        var feedLoading = false
+        var feedGeneration = 0
+        var feedHasNext = true
+        val feedSeen = mutableSetOf<String>()
+        val categoryItems = linkedMapOf<String, MutableList<ExtensionRuntime.HomePageItem>>()
 
-        fun updateProviderChoices(names: List<String>) {
-            homeProviderNames = names.distinct().sorted()
-            val choices = listOf("All Providers") + homeProviderNames
-            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
-                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        fun openCategory(provider: String, category: String, items: List<ExtensionRuntime.HomePageItem>) {
+            val dialog = android.app.Dialog(this)
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(0xFF101722.toInt())
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            val heading = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            heading.addView(TextView(this).apply {
+                text = if (selectedProvider == "All Providers") "$provider · $category" else category
+                textSize = 19f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(0xFFD6A84B.toInt())
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            heading.addView(Button(this).apply {
+                text = "CLOSE"
+                setOnClickListener { dialog.dismiss() }
+            })
+            root.addView(heading)
+            val scroll = android.widget.ScrollView(this)
+            val grid = android.widget.GridLayout(this).apply {
+                columnCount = 2
+                useDefaultMargins = false
+                alignmentMode = android.widget.GridLayout.ALIGN_BOUNDS
+            }
+            items.forEach { item ->
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(5), dp(7), dp(5), dp(7))
+                    setBackgroundColor(0xFF1C2634.toInt())
+                    isClickable = true
+                    isFocusable = true
+                }
+                val poster = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(0xFF303846.toInt())
+                }
+                val wide = item.horizontalImages
+                tile.addView(poster, LinearLayout.LayoutParams(-1, if (wide) dp(112) else dp(190)))
+                tile.addView(TextView(this).apply {
+                    text = item.title
+                    textSize = 13f
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(0xFFFFFFFF.toInt())
+                    setPadding(dp(3), dp(6), dp(3), dp(2))
+                })
+                val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                if (!imageUrl.isNullOrBlank()) {
+                    val requestHeaders = Headers.Builder().apply {
+                        item.posterHeaders.forEach { (key, value) -> add(key, value) }
+                    }.build()
+                    poster.load(imageUrl) {
+                        headers(requestHeaders)
+                        crossfade(true)
+                        placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                        error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                    }
+                }
+                tile.setOnClickListener {
+                    dialog.dismiss()
+                    showHomeItemDetails(ExtensionRuntime.ProviderSearchResult(
+                        item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
+                        item.posterHeaders, item.backgroundPosterUrl, item.logoUrl,
+                        item.year, item.quality, item.plot
+                    ))
+                }
+                val lp = android.widget.GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = -2
+                    columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                }
+                grid.addView(tile, lp)
+            }
+            scroll.addView(grid)
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            dialog.setContentView(root)
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.show()
+            dialog.window?.setLayout(-1, -1)
+        }
+
+        fun loadHomeFeed(append: Boolean) {
+            if (selectedProvider == "None") return
+            if (append && (feedLoading || !feedHasNext)) return
+            if (!append) {
+                feedGeneration++
+                feedLoading = false
+                feed.removeAllViews()
+                feedSeen.clear()
+                categoryItems.clear()
+                feedPage = 0
+                feedHasNext = true
+            }
+            if (feedLoading || !feedHasNext) return
+            feedLoading = true
+            val requestGeneration = feedGeneration
+            val requestedPage = if (append) feedPage + 1 else 1
+            val loading = TextView(this).apply {
+                text = if (requestedPage == 1) "होम कंटेंट लोड हो रहा है…" else "अगला पेज लोड हो रहा है…"
+                setTextColor(0xFFD9C6E8.toInt())
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                tag = "home-feed-loading"
+            }
+            feed.addView(loading)
+            val providers = if (selectedProvider == "All Providers" || selectedProvider == "None") homeProviderNames else listOf(selectedProvider)
+            if (providers.isEmpty()) {
+                feedLoading = false
+                loading.text = "कोई CloudStream Provider उपलब्ध नहीं है।"
+                return
+            }
+            val remaining = java.util.concurrent.atomic.AtomicInteger(providers.size)
+            val cardCount = java.util.concurrent.atomic.AtomicInteger(0)
+            val hasNext = java.util.concurrent.atomic.AtomicBoolean(false)
+            val anySuccess = java.util.concurrent.atomic.AtomicBoolean(false)
+
+            fun finishProvider() {
+                if (remaining.decrementAndGet() != 0) return
+                runOnUiThread {
+                    if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                    feedLoading = false
+                    feedPage = requestedPage
+                    feedHasNext = hasNext.get()
+                    feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
+                    if (cardCount.get() == 0 && requestedPage == 1) {
+                        feed.addView(TextView(this).apply {
+                            text = if (anySuccess.get()) "चुने हुए Providers ने Homepage Content नहीं दिया।"
+                                   else "Provider Home Feed लोड नहीं हो पाया। Provider और Internet connection जाँचें।"
+                            setTextColor(0xFFD9C6E8.toInt())
+                            setPadding(dp(12), dp(16), dp(12), dp(16))
+                        })
+                    } else if (!feedHasNext) {
+                        feed.addView(TextView(this).apply {
+                            text = "अभी के लिए इतना ही कंटेंट उपलब्ध है।"
+                            setTextColor(0xFFB8C0CC.toInt())
+                            setPadding(dp(12), dp(14), dp(12), dp(14))
+                        })
+                    }
+                }
+            }
+
+            providers.forEach { provider ->
+                homeFeedExecutor.execute {
+                    try {
+                        ExtensionRuntime.getMainPageProgressive(provider, requestedPage) { section ->
+                            anySuccess.set(true)
+                            if (section.hasNext) hasNext.set(true)
+                            runOnUiThread {
+                                if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                                val visibleItems = section.items.filter { item ->
+                                    feedSeen.add(provider + "|" + section.name + "|" + item.url)
+                                }
+                                if (visibleItems.isEmpty()) return@runOnUiThread
+                                feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
+                                val categoryKey = provider + "|" + section.name
+                                val accumulated = categoryItems.getOrPut(categoryKey) { mutableListOf() }
+                                visibleItems.forEach { item ->
+                                    if (accumulated.none { it.url == item.url }) accumulated.add(item)
+                                }
+                                val sectionItems = accumulated.toList()
+                                val sectionBlock = LinearLayout(this).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    setPadding(0, dp(5), 0, dp(10))
+                                }
+                                val sectionHeader = LinearLayout(this).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = android.view.Gravity.CENTER_VERTICAL
+                                }
+                                sectionHeader.addView(TextView(this).apply {
+                                    text = if (selectedProvider == "All Providers") provider + " · " + section.name else section.name
+                                    textSize = 17f
+                                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                    setTextColor(0xFFD6A84B.toInt())
+                                    setPadding(dp(4), dp(10), dp(4), dp(7))
+                                }, LinearLayout.LayoutParams(0, -2, 1f))
+                                sectionHeader.addView(TextView(this).apply {
+                                    text = "MORE"
+                                    textSize = 12f
+                                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                    setTextColor(0xFFFFFFFF.toInt())
+                                    setPadding(dp(12), dp(10), dp(8), dp(10))
+                                    isClickable = true
+                                    isFocusable = true
+                                    setOnClickListener { openCategory(provider, section.name, categoryItems[categoryKey]?.toList().orEmpty()) }
+                                })
+                                sectionBlock.addView(sectionHeader)
+                                if (visibleItems.first().horizontalImages) {
+                                    val horizontalScroll = android.widget.HorizontalScrollView(this).apply {
+                                        isHorizontalScrollBarEnabled = false
+                                        clipToPadding = false
+                                    }
+                                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                                    visibleItems.forEach { item ->
+                                        cardCount.incrementAndGet()
+                                        val tile = LinearLayout(this).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            setPadding(dp(5), dp(5), dp(5), dp(5))
+                                            setBackgroundColor(0xFF1C2634.toInt())
+                                            isClickable = true
+                                            isFocusable = true
+                                        }
+                                        val poster = ImageView(this).apply {
+                                            scaleType = ImageView.ScaleType.CENTER_CROP
+                                            setBackgroundColor(0xFF303846.toInt())
+                                        }
+                                        tile.addView(poster, LinearLayout.LayoutParams(dp(132), dp(82)))
+                                        tile.addView(TextView(this).apply {
+                                            text = item.title
+                                            textSize = 12f
+                                            maxLines = 2
+                                            ellipsize = android.text.TextUtils.TruncateAt.END
+                                            setTextColor(0xFFFFFFFF.toInt())
+                                            setPadding(dp(2), dp(5), dp(2), 0)
+                                        }, LinearLayout.LayoutParams(dp(132), -2))
+                                        val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                                        if (!imageUrl.isNullOrBlank()) {
+                                            val requestHeaders = Headers.Builder().apply { item.posterHeaders.forEach { (key, value) -> add(key, value) } }.build()
+                                            poster.load(imageUrl) {
+                                                headers(requestHeaders); crossfade(true)
+                                                memoryCachePolicy(CachePolicy.ENABLED); diskCachePolicy(CachePolicy.ENABLED)
+                                                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                            }
+                                        }
+                                        tile.setOnClickListener {
+                                            showHomeItemDetails(ExtensionRuntime.ProviderSearchResult(
+                                                item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
+                                                item.posterHeaders, item.backgroundPosterUrl, item.logoUrl, item.year, item.quality, item.plot
+                                            ))
+                                        }
+                                        row.addView(tile, LinearLayout.LayoutParams(dp(142), -2).apply { rightMargin = dp(6) })
+                                    }
+                                    horizontalScroll.addView(row)
+                                    sectionBlock.addView(horizontalScroll)
+                                } else {
+                                    visibleItems.forEach { item ->
+                                        cardCount.incrementAndGet()
+                                        val card = LinearLayout(this).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            gravity = android.view.Gravity.CENTER_VERTICAL
+                                            setPadding(dp(8), dp(8), dp(10), dp(8))
+                                            setBackgroundColor(0xFF1C2634.toInt())
+                                            isClickable = true
+                                            isFocusable = true
+                                        }
+                                        val poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF303846.toInt()) }
+                                        card.addView(poster, LinearLayout.LayoutParams(dp(104), dp(146)))
+                                        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(2), dp(2), dp(2)) }
+                                        details.addView(TextView(this).apply {
+                                            text = item.title; textSize = 15f; maxLines = 2
+                                            ellipsize = android.text.TextUtils.TruncateAt.END
+                                            setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt())
+                                        })
+                                        details.addView(TextView(this).apply {
+                                            text = listOfNotNull(item.providerName, item.mediaType, item.year, item.quality).joinToString(" · ")
+                                            textSize = 11f; setTextColor(0xFFD9C6E8.toInt()); setPadding(0, dp(5), 0, 0)
+                                        })
+                                        card.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                                        val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                                        if (!imageUrl.isNullOrBlank()) {
+                                            val requestHeaders = Headers.Builder().apply { item.posterHeaders.forEach { (key, value) -> add(key, value) } }.build()
+                                            poster.load(imageUrl) {
+                                                headers(requestHeaders); crossfade(true)
+                                                memoryCachePolicy(CachePolicy.ENABLED); diskCachePolicy(CachePolicy.ENABLED)
+                                                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                            }
+                                        }
+                                        card.setOnClickListener {
+                                            showHomeItemDetails(ExtensionRuntime.ProviderSearchResult(
+                                                item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
+                                                item.posterHeaders, item.backgroundPosterUrl, item.logoUrl, item.year, item.quality, item.plot
+                                            ))
+                                        }
+                                        sectionBlock.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                                    }
+                                }
+                                feed.addView(sectionBlock, LinearLayout.LayoutParams(-1, -2))
+                            }
+                        }
+                    } catch (error: Throwable) {
+                        android.util.Log.w("UltimateHomeFeed", "getMainPage failed for " + provider + " page " + requestedPage, error)
+                    } finally {
+                        finishProvider()
+                    }
+                }
+            }
+        }
+
+        fun applyHomeMode() {
+            searchBox.visibility = View.VISIBLE
+            providerSpinner.visibility = View.VISIBLE
+            feed.visibility = if (selectedProvider == "None") View.GONE else View.VISIBLE
+            if (selectedProvider == "None") {
+                feed.removeAllViews()
+                results.visibility = if (searchBox.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            } else if (feed.childCount == 0) {
+                loadHomeFeed(false)
+            }
+        }
+
+        fun updateProviderChoices(infos: List<ExtensionRuntime.ProviderInfo>) {
+            val providerInfos = infos.distinctBy { it.name }.sortedBy { it.name }
+            homeProviderNames = providerInfos.map { it.name }
+            val choices = listOf(
+                ExtensionRuntime.ProviderInfo("None", null, "Do not load provider homepage"),
+                ExtensionRuntime.ProviderInfo("All Providers", null, "All installed providers")
+            ) + providerInfos
+            val adapter = object : ArrayAdapter<ExtensionRuntime.ProviderInfo>(
+                this, android.R.layout.simple_spinner_item, choices
+            ) {
+                private fun row(position: Int, convertView: View?): View {
+                    val info = getItem(position) ?: choices.first()
+                    val container = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        setPadding(dp(8), dp(5), dp(8), dp(5))
+                    }
+                    container.removeAllViews()
+                    val icon = ImageView(this@MainActivity).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(0xFF303846.toInt())
+                    }
+                    container.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)))
+                    if (!info.iconUrl.isNullOrBlank()) {
+                        icon.load(info.iconUrl) {
+                            crossfade(true)
+                            placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                            error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                        }
+                    }
+                    container.addView(TextView(this@MainActivity).apply {
+                        text = info.name
+                        textSize = 14f
+                        setTextColor(0xFFFFFFFF.toInt())
+                        setPadding(dp(10), 0, 0, 0)
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    return container
+                }
+                override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                    row(position, convertView)
+                override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                    row(position, convertView)
             }
             providerSpinner.adapter = adapter
-            if (selectedProvider !in choices) selectedProvider = "All Providers"
-            providerSpinner.setSelection(choices.indexOf(selectedProvider).coerceAtLeast(0), false)
+            if (choices.none { it.name == selectedProvider }) selectedProvider = "All Providers"
+            providerSpinner.setSelection(choices.indexOfFirst { it.name == selectedProvider }.coerceAtLeast(0), false)
             homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
+            applyHomeMode()
+            if (selectedProvider != "None" && homeProviderNames.isNotEmpty()) loadHomeFeed(false)
         }
+
+        // None is the first option in the existing provider selector.
 
         providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                selectedProvider = parent?.getItemAtPosition(position)?.toString() ?: "All Providers"
+                selectedProvider = (parent?.getItemAtPosition(position) as? ExtensionRuntime.ProviderInfo)?.name ?: "All Providers"
                 homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
+                feedPage = 0
+                feedHasNext = true
+                applyHomeMode()
+                if (selectedProvider != "None") loadHomeFeed(false)
                 searchBox.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { query ->
                     searchBox.setText(query)
                     searchBox.setSelection(query.length)
@@ -2635,11 +3035,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        homeSearchExecutor.execute {
+        homeProviderExecutor.execute {
             runCatching {
-                ExtensionRuntime.loadInstalled(applicationContext)
-                ExtensionRuntime.providerNames()
-            }.onSuccess { names -> runOnUiThread { updateProviderChoices(names) } }
+                ExtensionRuntime.loadInstalled(this@MainActivity)
+                ExtensionRuntime.providerInfo()
+            }.onSuccess { infos -> runOnUiThread { updateProviderChoices(infos) } }
                 .onFailure { android.util.Log.w("UltimateHomeSearch", "Provider list unavailable", it) }
         }
 
@@ -2647,6 +3047,7 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 pending?.let { handler.removeCallbacks(it) }
+                // Keep the existing search box behavior unchanged.
                 val query = s?.toString()?.trim().orEmpty()
                 val generation = ++homeSearchGeneration
                 val task = Runnable {
@@ -2655,14 +3056,7 @@ class MainActivity : AppCompatActivity() {
                         results.visibility = View.GONE
                         return@Runnable
                     }
-                    val normalized = query.lowercase()
-                    val localMatches = libraryEntries.filter { entry ->
-                        val searchable = listOf(entry.title, entry.category, entry.language, entry.seriesName, entry.seasonName).joinToString(" ").lowercase()
-                        searchable.contains(normalized) ||
-                            (normalized in listOf("cricket", "क्रिकेट") && listOf("sport", "cricket", "live").any { searchable.contains(it) }) ||
-                            (normalized in listOf("live tv", "livetv", "टीवी") && entry.category.startsWith("IPTV: ")) ||
-                            (normalized in listOf("रामायण", "ramayan", "ramayana") && listOf("ram", "ramayan", "myth", "devotional", "bhakti").any { searchable.contains(it) })
-                    }.distinctBy { it.uri }.take(15)
+                    // The top-level Home search is CloudStream-provider-only; local/IPTV search remains in its own screens.
 
                     fun addResult(title: String, detail: String, onClick: () -> Unit) {
                         results.addView(TextView(this@MainActivity).apply {
@@ -2676,22 +3070,11 @@ class MainActivity : AppCompatActivity() {
                         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
                     }
 
-                    localMatches.forEach { entry ->
-                        addResult(entry.title, "Local · ${entry.category.removePrefix("IPTV: ")}") {
-                            results.visibility = View.GONE
-                            searchBox.clearFocus()
-                            ensurePlayerAttachedToHome()
-                            runCatching {
-                                setPlayerOnlyVisible(true)
-                                play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
-                            }.onFailure { Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show() }
-                        }
-                    }
                     results.visibility = View.VISIBLE
                     val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
                     if (providers.isEmpty()) {
-                        if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
-                            text = "कोई लोकल परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
+                        results.addView(TextView(this@MainActivity).apply {
+                            text = "कोई CloudStream Provider परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
                             setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                         })
                         return@Runnable
@@ -2709,13 +3092,60 @@ class MainActivity : AppCompatActivity() {
                                 loading?.let { results.removeView(it) }
                                 searchResult.onSuccess { (providerResults, failures) ->
                                     providerResults.distinctBy { it.providerName + "|" + it.url }.take(30).forEach { item ->
-                                        addResult(item.title, "${item.providerName} · ${item.mediaType ?: "Media"}") {
+                                        val resultCard = LinearLayout(this@MainActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            gravity = android.view.Gravity.CENTER_VERTICAL
+                                            setPadding(dp(8), dp(7), dp(10), dp(7))
+                                            setBackgroundColor(0xFF1C2634.toInt())
+                                            isClickable = true
+                                            isFocusable = true
+                                        }
+                                        val poster = ImageView(this@MainActivity).apply {
+                                            scaleType = ImageView.ScaleType.CENTER_CROP
+                                            setBackgroundColor(0xFF303846.toInt())
+                                            contentDescription = "${item.title} poster"
+                                        }
+                                        resultCard.addView(poster, LinearLayout.LayoutParams(dp(76), dp(108)))
+                                        val info = LinearLayout(this@MainActivity).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            setPadding(dp(12), dp(2), dp(2), dp(2))
+                                        }
+                                        info.addView(TextView(this@MainActivity).apply {
+                                            text = item.title
+                                            textSize = 14f
+                                            maxLines = 2
+                                            ellipsize = android.text.TextUtils.TruncateAt.END
+                                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                            setTextColor(0xFFFFFFFF.toInt())
+                                        })
+                                        info.addView(TextView(this@MainActivity).apply {
+                                            text = "${item.providerName} · ${item.mediaType ?: "Media"}"
+                                            textSize = 11f
+                                            setTextColor(0xFFD9C6E8.toInt())
+                                            setPadding(0, dp(5), 0, 0)
+                                        })
+                                        resultCard.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+                                        (item.posterUrl ?: item.backgroundPosterUrl)?.takeIf { it.isNotBlank() }?.let { imageUrl ->
+                                            val searchHeaders = Headers.Builder().apply {
+                                                item.posterHeaders.forEach { (key, value) -> add(key, value) }
+                                            }.build()
+                                            poster.load(imageUrl) {
+                                                headers(searchHeaders)
+                                                crossfade(true)
+                                                memoryCachePolicy(CachePolicy.ENABLED)
+                                                diskCachePolicy(CachePolicy.ENABLED)
+                                                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                            }
+                                        }
+                                        resultCard.setOnClickListener {
                                             results.visibility = View.GONE
                                             searchBox.clearFocus()
-                                            resolveHomeProviderResult(item)
+                                            showHomeItemDetails(item)
                                         }
+                                        results.addView(resultCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
                                     }
-                                    if (providerResults.isEmpty() && localMatches.isEmpty()) {
+                                    if (providerResults.isEmpty()) {
                                         results.addView(TextView(this@MainActivity).apply {
                                             text = if (failures.isNotEmpty()) "Provider खोज पूरी नहीं हो सकी। Extensions & Providers में provider status जाँचें।" else "कोई संबंधित चैनल या वीडियो नहीं मिला।"
                                             setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -2727,7 +3157,7 @@ class MainActivity : AppCompatActivity() {
                                         })
                                     }
                                 }.onFailure { error ->
-                                    if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                                    results.addView(TextView(this@MainActivity).apply {
                                         text = "Provider search error: ${error.message ?: error.javaClass.simpleName}"
                                         setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                                     })
@@ -2741,23 +3171,49 @@ class MainActivity : AppCompatActivity() {
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
+        applyHomeMode()
+        rootScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            if (selectedProvider != "None" && rootScroll.getChildAt(0) != null) {
+                val child = rootScroll.getChildAt(0)
+                if (scrollY + rootScroll.height >= child.height - dp(420)) loadHomeFeed(true)
+            }
+        }
     }
 
     private suspend fun searchHomeProviders(
         providers: List<String>,
         query: String
     ): Pair<List<ExtensionRuntime.ProviderSearchResult>, List<String>> {
+        val tasks = providers.map { provider ->
+            java.util.concurrent.CompletableFuture.supplyAsync({
+                runCatching { runSuspendBlocking { ExtensionRuntime.search(provider, query) } }
+                    .onFailure { android.util.Log.w("UltimateHomeSearch", "Search failed for $provider", it) }
+            }, homeSearchExecutor)
+        }
         val results = mutableListOf<ExtensionRuntime.ProviderSearchResult>()
         val failures = mutableListOf<String>()
-        providers.forEach { provider ->
-            try {
-                results.addAll(ExtensionRuntime.search(provider, query))
-            } catch (error: Throwable) {
-                failures.add(provider)
-                android.util.Log.w("UltimateHomeSearch", "Search failed for $provider", error)
-            }
+        tasks.forEachIndexed { index, task ->
+            runCatching { task.join().getOrThrow() }
+                .onSuccess { results.addAll(it) }
+                .onFailure { failures.add(providers[index]) }
         }
         return results to failures
+    }
+
+    private fun <T> runSuspendBlocking(block: suspend () -> T): T {
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+        var result: Result<T>? = null
+        block.startCoroutine(object : Continuation<T> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(value: Result<T>) {
+                result = value
+                completed.set(true)
+            }
+        })
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        while (!completed.get() && System.nanoTime() < deadline) Thread.sleep(5)
+        if (!completed.get()) throw java.util.concurrent.TimeoutException("Provider request timed out after 20 seconds.")
+        return result!!.getOrThrow()
     }
 
     private fun <T> runHomeSuspend(block: suspend () -> T, callback: (Result<T>) -> Unit) {
@@ -2767,14 +3223,220 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun showHomeItemDetails(item: ExtensionRuntime.ProviderSearchResult) {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        val backdrop = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(0xFF303846.toInt())
+            contentDescription = "${item.title} background"
+        }
+        content.addView(backdrop, LinearLayout.LayoutParams(-1, dp(170)))
+        val backdropUrl = item.backgroundPosterUrl ?: item.posterUrl
+        if (!backdropUrl.isNullOrBlank()) {
+            val imageHeaders = Headers.Builder().apply {
+                item.posterHeaders.forEach { (key, value) -> add(key, value) }
+            }.build()
+            backdrop.load(backdropUrl) {
+                headers(imageHeaders)
+                crossfade(true)
+                memoryCachePolicy(CachePolicy.ENABLED)
+                diskCachePolicy(CachePolicy.ENABLED)
+                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+            }
+        }
+        item.logoUrl?.takeIf { it.isNotBlank() }?.let { logoUrl ->
+            val logo = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "${item.title} logo"
+            }
+            content.addView(logo, LinearLayout.LayoutParams(-1, dp(66)).apply {
+                topMargin = dp(8)
+            })
+            logo.load(logoUrl) {
+                crossfade(true)
+                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+            }
+        }
+        content.addView(TextView(this).apply {
+            text = item.title
+            textSize = 19f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(0, dp(10), 0, dp(5))
+        })
+        content.addView(TextView(this).apply {
+            text = listOfNotNull(item.providerName, item.mediaType, item.year, item.quality).joinToString(" · ")
+            textSize = 12f
+            setTextColor(0xFFD9C6E8.toInt())
+        })
+        item.plot?.takeIf { it.isNotBlank() }?.let { plot ->
+            content.addView(TextView(this).apply {
+                text = plot
+                textSize = 14f
+                setTextColor(0xFFE0E5EC.toInt())
+                setPadding(0, dp(10), 0, dp(8))
+            })
+        }
+        AlertDialog.Builder(this).setTitle("Details").setView(content)
+            .setPositiveButton("PLAY") { _, _ -> resolveHomeProviderResult(item) }
+            .setNeutralButton("IMPORT SERIES") { _, _ -> loadSeriesForCatalogImport(item) }
+            .setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun loadSeriesForCatalogImport(item: ExtensionRuntime.ProviderSearchResult) {
+        Toast.makeText(this, "सीरीज़ के एपिसोड लोड हो रहे हैं…", Toast.LENGTH_SHORT).show()
+        homeSearchExecutor.execute {
+            val result = runCatching { runSuspendBlocking { ExtensionRuntime.loadSeriesEpisodes(item.providerName, item.url) } }
+            runOnUiThread {
+                result.onFailure { error ->
+                    AlertDialog.Builder(this).setTitle("Series import unavailable")
+                        .setMessage(error.message ?: error.javaClass.simpleName).setPositiveButton("OK", null).show()
+                }.onSuccess { episodes ->
+                    if (episodes.isEmpty()) {
+                        AlertDialog.Builder(this).setTitle("No episodes found")
+                            .setMessage("इस provider ने कोई episode सूची नहीं दी।").setPositiveButton("OK", null).show()
+                    } else {
+                        val labels = episodes.map { ep -> "S${ep.season ?: "?"} · E${ep.episode ?: "?"} · ${ep.name}" }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle("IMPORT ${episodes.size} EPISODES")
+                            .setMessage("हर episode अलग resolve और encrypt होगा। पूरी सूची जोड़ने के लिए BULK IMPORT चुनें।")
+                            .setItems(labels) { _, index ->
+                                val ep = episodes[index]
+                                AlertDialog.Builder(this).setTitle(ep.name)
+                                    .setMessage("केवल यह episode Cloudflare Series Catalog में जोड़ें?")
+                                    .setNegativeButton("CANCEL", null)
+                                    .setPositiveButton("IMPORT") { _, _ -> importResolvedSeriesEpisodes(item, listOf(ep)) }.show()
+                            }
+                            .setNeutralButton("BULK IMPORT ALL") { _, _ -> importResolvedSeriesEpisodes(item, episodes) }
+                            .setNegativeButton("CLOSE", null).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun importResolvedSeriesEpisodes(series: ExtensionRuntime.ProviderSearchResult, episodes: List<ExtensionRuntime.SeriesEpisode>) {
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) {
+            Toast.makeText(this, "Cloudflare Admin में पहले login करें।", Toast.LENGTH_LONG).show()
+            showCatalogAdmin()
+            return
+        }
+        val progress = AlertDialog.Builder(this).setTitle("BULK SERIES IMPORT")
+            .setMessage("0 / ${episodes.size} episodes processed…").setCancelable(false).create()
+        progress.show()
+        Thread {
+            try {
+                val catalog = adminRequest(endpoint, key, "GET").optJSONObject("catalog")
+                    ?: throw IllegalStateException("Cloudflare catalog unavailable.")
+                val categories = catalog.optJSONArray("categories") ?: throw IllegalStateException("Catalog categories missing.")
+                val group = (0 until categories.length()).mapNotNull { categories.optJSONObject(it) }
+                    .firstOrNull { it.optString("id") == "series" }
+                    ?: throw IllegalStateException("Series category is missing.")
+                val items = group.optJSONArray("items") ?: JSONArray()
+                val existing = (0 until items.length()).mapNotNull { items.optJSONObject(it)?.optString("id") }.toMutableSet()
+                val failures = mutableListOf<String>()
+                var saved = 0
+                episodes.forEachIndexed { index, episode ->
+                    try {
+                        val stream = runSuspendBlocking { ExtensionRuntime.resolveEpisode(series.providerName, episode.data) }.firstOrNull()
+                            ?: throw IllegalStateException("No playable stream")
+                        val configId = java.util.UUID.randomUUID().toString().replace("-", "")
+                        val headers = JSONObject()
+                        stream.headers.forEach { (name, value) -> headers.put(name, value) }
+                        stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
+                        val drm = JSONObject()
+                        stream.drmUuid?.let { drm.put("uuid", it) }
+                        stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
+                        stream.drmKeyRequestParameters.forEach { (name, value) -> drm.put(name, value) }
+                        val mime = when (stream.streamType?.uppercase()) { "M3U8" -> "application/x-mpegURL"; "DASH" -> "application/dash+xml"; else -> "" }
+                        privatePlaybackAdminRequest(endpoint, key, configId,
+                            JSONObject().put("url", stream.url).put("headers", headers).put("drm", drm).put("mimeType", mime))
+                        val season = episode.season ?: 0
+                        val number = episode.episode ?: index + 1
+                        val id = (series.title + "-s" + season + "-e" + number).lowercase()
+                            .replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(100)
+                        if (!existing.add(id)) throw IllegalStateException("Duplicate episode ID")
+                        val entry = JSONObject().put("id", id).put("title", episode.name)
+                            .put("seriesName", series.title).put("season", season).put("episode", number)
+                            .put("playbackConfigId", configId).put("enabled", true)
+                        (episode.posterUrl ?: series.posterUrl)?.takeIf { it.isNotBlank() }?.let { entry.put("posterUrl", it) }
+                        episode.description?.takeIf { it.isNotBlank() }?.let { entry.put("description", it) }
+                        items.put(entry)
+                        saved++
+                    } catch (error: Exception) {
+                        failures.add("S${episode.season ?: "?"}E${episode.episode ?: index + 1}: ${error.message ?: error.javaClass.simpleName}")
+                    }
+                    runOnUiThread { progress.setMessage("$saved / ${episodes.size} episodes processed…") }
+                }
+                group.put("items", items)
+                if (saved > 0) adminRequest(endpoint, key, "PUT", catalog)
+                runOnUiThread {
+                    progress.dismiss()
+                    val report = "Saved: $saved / ${episodes.size} episodes." +
+                        if (failures.isEmpty()) "\nCatalog publish completed." else "\n\nFailed:\n" + failures.take(12).joinToString("\n")
+                    AlertDialog.Builder(this).setTitle("SERIES IMPORT REPORT").setMessage(report).setPositiveButton("OK", null).show()
+                    if (saved > 0) refreshRemoteMediaCatalog()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    progress.dismiss()
+                    AlertDialog.Builder(this).setTitle("Bulk import failed")
+                        .setMessage(error.message ?: error.javaClass.simpleName).setPositiveButton("OK", null).show()
+                }
+            }
+        }.start()
+    }
+
     private fun resolveHomeProviderResult(item: ExtensionRuntime.ProviderSearchResult) {
         Toast.makeText(this, "Resolving ${item.title} · ${item.providerName}", Toast.LENGTH_SHORT).show()
         homeSearchExecutor.execute {
             runHomeSuspend({ ExtensionRuntime.resolve(item.providerName, item.url) }) { result ->
                 runOnUiThread {
-                    result.onFailure {
-                        AlertDialog.Builder(this).setTitle("Source resolution failed")
-                            .setMessage(it.message ?: it.javaClass.simpleName).setPositiveButton("OK", null).show()
+                    result.onFailure { error ->
+                        // Series LoadResponses expose episodes rather than a movie dataUrl.
+                        // If ordinary resolution reports missing playback data, load the
+                        // episode list and let the user choose an episode to resolve.
+                        if (error.message?.contains("no playback data", ignoreCase = true) == true) {
+                            homeSearchExecutor.execute {
+                                val episodeResult = runCatching {
+                                    runSuspendBlocking { ExtensionRuntime.loadSeriesEpisodes(item.providerName, item.url) }
+                                }
+                                runOnUiThread {
+                                    episodeResult.onSuccess { episodes ->
+                                        if (episodes.isEmpty()) {
+                                            AlertDialog.Builder(this).setTitle("Series episodes unavailable")
+                                                .setMessage("Provider ने playback data या episode list नहीं दी।")
+                                                .setPositiveButton("OK", null).show()
+                                        } else {
+                                            val labels = episodes.map { ep ->
+                                                "S${ep.season ?: "?"} · E${ep.episode ?: "?"} · ${ep.name}"
+                                            }.toTypedArray()
+                                            AlertDialog.Builder(this).setTitle("${item.title} · Episodes")
+                                                .setItems(labels) { _, index ->
+                                                    resolveHomeProviderEpisode(item.title, item.providerName, episodes[index].data)
+                                                }
+                                                .setNegativeButton("CLOSE", null).show()
+                                        }
+                                    }.onFailure { episodeError ->
+                                        AlertDialog.Builder(this).setTitle("Source resolution failed")
+                                            .setMessage(episodeError.message ?: error.message ?: error.javaClass.simpleName)
+                                            .setPositiveButton("OK", null).show()
+                                    }
+                                }
+                            }
+                        } else {
+                            AlertDialog.Builder(this).setTitle("Source resolution failed")
+                                .setMessage(error.message ?: error.javaClass.simpleName).setPositiveButton("OK", null).show()
+                        }
                     }.onSuccess { streams ->
                         if (streams.isEmpty()) {
                             AlertDialog.Builder(this).setTitle("No playable streams")
@@ -2789,6 +3451,35 @@ class MainActivity : AppCompatActivity() {
                                 .setItems(labels) { _, index -> playHomeResolvedStream(item.title, streams[index]) }
                                 .setNegativeButton("CLOSE", null).show()
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resolveHomeProviderEpisode(title: String, providerName: String, episodeData: String) {
+        Toast.makeText(this, "Episode source resolve हो रहा है…", Toast.LENGTH_SHORT).show()
+        homeSearchExecutor.execute {
+            val result = runCatching {
+                runSuspendBlocking { ExtensionRuntime.resolveEpisode(providerName, episodeData) }
+            }
+            runOnUiThread {
+                result.onFailure { error ->
+                    AlertDialog.Builder(this).setTitle("Episode resolution failed")
+                        .setMessage(error.message ?: error.javaClass.simpleName).setPositiveButton("OK", null).show()
+                }.onSuccess { streams ->
+                    if (streams.isEmpty()) {
+                        AlertDialog.Builder(this).setTitle("No playable streams")
+                            .setMessage("इस episode के लिए provider ने कोई playable link नहीं दिया।")
+                            .setPositiveButton("OK", null).show()
+                    } else {
+                        val labels = streams.map { stream ->
+                            listOf(stream.sourceName, stream.quality?.let { "${it}p" }, stream.streamType)
+                                .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+                        }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle(title)
+                            .setItems(labels) { _, index -> playHomeResolvedStream(title, streams[index]) }
+                            .setNegativeButton("CLOSE", null).show()
                     }
                 }
             }
@@ -5455,7 +6146,15 @@ class MainActivity : AppCompatActivity() {
         findViewById<View?>(R.id.player_empty_state)?.visibility = View.GONE
         val homeSearch = findViewById<EditText>(R.id.home_search_box)
         val homeResults = findViewById<View>(R.id.home_search_results)
+        val homeFeed = findViewById<View>(R.id.home_feed_container)
+        val homeProvider = findViewById<View>(R.id.home_provider_spinner)
+        val homeMode = findViewById<View>(R.id.home_mode_spinner)
+        val selectedHomeProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+        homeMode.visibility = View.GONE
+        homeSearch.visibility = View.VISIBLE
         homeResults.visibility = if (homeSearch.text.toString().isNotBlank()) View.VISIBLE else View.GONE
+        homeFeed.visibility = if (selectedHomeProvider == "None") View.GONE else View.VISIBLE
+        homeProvider.visibility = View.VISIBLE
         rootScroll.post { rootScroll.requestLayout(); rootContent.requestLayout() }
         status.text = "Ready to play"
         setIntent(android.content.Intent(this, MainActivity::class.java).apply {
