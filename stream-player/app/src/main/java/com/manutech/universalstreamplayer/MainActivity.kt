@@ -295,6 +295,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.movies_button).setOnClickListener { showMediaCategories() }
         findViewById<Button>(R.id.iptv_button).setOnClickListener { showIptvCategories() }
+        findViewById<Button>(R.id.radio_button).setOnClickListener { showRadioStations() }
         findViewById<Button>(R.id.drm_button).setOnClickListener { showDrmSettings() }
         findViewById<ImageButton>(R.id.home_menu_button).setOnClickListener { showAppDrawer() }
         handleIncomingVideoIntent(intent)
@@ -2286,6 +2287,24 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun showRadioStations() {
+        val stations = libraryEntries.filter { it.category.equals("IPTV: Music", true) }
+        if (stations.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Radio")
+                .setMessage("अभी Radio स्टेशन उपलब्ध नहीं हैं। Music/Radio चैनलों वाली M3U playlist Import करें; उसके बाद वे यहाँ दिखाई देंगे।")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val labels = stations.map { "▶  ${it.title}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("RADIO  •  ${stations.size} Stations")
+            .setItems(labels) { _, index ->
+                val station = stations[index]
+                status.text = "Radio: ${station.title}"
+                playSavedStream(station.uri, station.title)
+            }
+            .setNegativeButton("CLOSE", null).show()
+    }
+
     private fun showIptvCategories() {
         val entries = libraryEntries.filter { it.category.startsWith("IPTV: ") }
         val categories = entries.map { it.category.removePrefix("IPTV: ") }.distinct()
@@ -2624,62 +2643,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val heroEntry = entries.firstOrNull { it.posterUrl.isNotBlank() } ?: entries.first()
-        val hero = android.widget.FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF45215B.toInt(), 0xFF171321.toInt())
-            ).apply { cornerRadius = dp(18).toFloat() }
-            clipToOutline = true
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { showRemoteMediaDetails(heroEntry) }
-        }
-        val heroPoster = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0.48f
-            contentDescription = heroEntry.title
-        }
-        hero.addView(heroPoster, android.widget.FrameLayout.LayoutParams(-1, -1))
-        if (heroEntry.posterUrl.isNotBlank()) loadHomePoster(heroEntry.posterUrl, heroPoster)
-        hero.addView(View(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x16000000, 0xE8000000.toInt())
-            )
-        }, android.widget.FrameLayout.LayoutParams(-1, -1))
-        val heroText = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = android.view.Gravity.BOTTOM
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-        }
-        heroText.addView(TextView(this).apply {
-            text = "FEATURED  •  ${heroEntry.category.uppercase()}"
-            setTextColor(0xFFFFD27A.toInt()); textSize = 10f; setTypeface(null, android.graphics.Typeface.BOLD)
-        })
-        heroText.addView(TextView(this).apply {
-            text = heroEntry.title
-            setTextColor(0xFFFFFFFF.toInt()); textSize = 23f; setTypeface(null, android.graphics.Typeface.BOLD)
-            maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
-        })
-        heroText.addView(TextView(this).apply {
-            text = heroEntry.description.ifBlank { "अभी देखें" }
-            setTextColor(0xFFE9DDED.toInt()); textSize = 12f; maxLines = 2
-        })
-        heroText.addView(TextView(this).apply {
-            text = "▶   PLAY NOW"
-            setTextColor(0xFF171321.toInt()); textSize = 12f; setTypeface(null, android.graphics.Typeface.BOLD)
-            gravity = android.view.Gravity.CENTER
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xFFFFD27A.toInt()); cornerRadius = dp(22).toFloat()
-            }
-        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
-        hero.addView(heroText, android.widget.FrameLayout.LayoutParams(-1, -1))
-        container.addView(hero, LinearLayout.LayoutParams(-1, dp(218)).apply {
-            topMargin = dp(8); bottomMargin = dp(18)
-        })
-
+        // Compact catalog rows: no oversized hero banner; keep all categories visible.
         val groups = listOf("Movies", "Series", "Live TV & Sports")
         groups.forEach { category ->
             val items = entries.filter { it.category.equals(category, true) }.distinctBy { it.id }.take(12)
@@ -2852,11 +2816,46 @@ class MainActivity : AppCompatActivity() {
                                 loading?.let { results.removeView(it) }
                                 searchResult.onSuccess { (providerResults, failures) ->
                                     providerResults.distinctBy { it.providerName + "|" + it.url }.take(30).forEach { item ->
-                                        addResult(item.title, "${item.providerName} · ${item.mediaType ?: "Media"}") {
-                                            results.visibility = View.GONE
-                                            searchBox.clearFocus()
-                                            resolveHomeProviderResult(item)
+                                        val card = LinearLayout(this@MainActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            gravity = android.view.Gravity.CENTER_VERTICAL
+                                            setPadding(dp(8), dp(7), dp(8), dp(7))
+                                            setBackgroundColor(0xFF211A2A.toInt())
+                                            isClickable = true
+                                            isFocusable = true
+                                            setOnClickListener {
+                                                results.visibility = View.GONE
+                                                searchBox.clearFocus()
+                                                resolveHomeProviderResult(item)
+                                            }
                                         }
+                                        val poster = ImageView(this@MainActivity).apply {
+                                            scaleType = ImageView.ScaleType.CENTER_CROP
+                                            contentDescription = item.title
+                                            setBackgroundColor(0xFF493252.toInt())
+                                        }
+                                        card.addView(poster, LinearLayout.LayoutParams(dp(68), dp(88)))
+                                        if (!item.posterUrl.isNullOrBlank()) loadHomePoster(item.posterUrl, poster)
+                                        card.addView(LinearLayout(this@MainActivity).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            setPadding(dp(11), 0, 0, 0)
+                                            addView(TextView(this@MainActivity).apply {
+                                                text = item.title; setTextColor(0xFFFFFFFF.toInt())
+                                                textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
+                                                maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                                            })
+                                            addView(TextView(this@MainActivity).apply {
+                                                text = "${item.providerName} · ${item.mediaType ?: "Media"}"
+                                                setTextColor(0xFFD9C6E8.toInt()); textSize = 11f
+                                                setPadding(0, dp(5), 0, 0)
+                                            })
+                                            addView(TextView(this@MainActivity).apply {
+                                                text = "▶  देखने के लिए चुनें"
+                                                setTextColor(0xFFFFD27A.toInt()); textSize = 11f
+                                                setPadding(0, dp(7), 0, 0)
+                                            })
+                                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                                        results.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
                                     }
                                     if (providerResults.isEmpty()) {
                                         results.addView(TextView(this@MainActivity).apply {
