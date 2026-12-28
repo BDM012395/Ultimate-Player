@@ -2809,7 +2809,11 @@ class MainActivity : AppCompatActivity() {
             providers.forEach { provider ->
                 homeFeedExecutor.execute {
                     try {
-                        ExtensionRuntime.getMainPageProgressive(provider, requestedPage) { section ->
+                        // Bound the entire provider homepage call, including registry lookup,
+                        // category reflection and provider callbacks. A provider that ignores
+                        // coroutine cancellation must not keep the Home feed spinner forever.
+                        val providerTask = java.util.concurrent.FutureTask<Boolean> {
+                            ExtensionRuntime.getMainPageProgressive(provider, requestedPage) { section ->
                             anySuccess.set(true)
                             if (section.hasNext) hasNext.set(true)
                             runOnUiThread {
@@ -2945,8 +2949,11 @@ class MainActivity : AppCompatActivity() {
                                 feed.addView(sectionBlock, LinearLayout.LayoutParams(-1, -2))
                             }
                         }
+                        }
+                        Thread(providerTask, "home-feed-provider-" + provider).apply { isDaemon = true }.start()
+                        providerTask.get(35, TimeUnit.SECONDS)
                     } catch (error: Throwable) {
-                        android.util.Log.w("UltimateHomeFeed", "getMainPage failed for " + provider + " page " + requestedPage, error)
+                        android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
                     } finally {
                         finishProvider()
                     }
