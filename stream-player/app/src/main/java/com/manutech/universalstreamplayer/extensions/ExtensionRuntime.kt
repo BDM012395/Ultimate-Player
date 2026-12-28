@@ -254,6 +254,38 @@ object ExtensionRuntime {
         }
     }
 
+    data class SeriesEpisode(
+        val name: String,
+        val data: String,
+        val season: Int?,
+        val episode: Int?,
+        val posterUrl: String?,
+        val description: String?
+    )
+
+    suspend fun loadSeriesEpisodes(providerName: String, mediaUrl: String): List<SeriesEpisode> {
+        val provider = findProvider(providerName)
+        val loadMethod = findSuspendMethod(provider, "load", 1)
+        val response = invokeSuspend(provider, loadMethod, arrayOf(mediaUrl))
+            ?: throw IllegalStateException("Provider could not load this title.")
+        val rawEpisodes = readProperty(response, "episodes") as? Iterable<*>
+            ?: throw IllegalStateException("This provider result does not expose a series episode list.")
+        return rawEpisodes.mapNotNull { raw ->
+            if (raw == null) return@mapNotNull null
+            val name = readProperty(raw, "name") as? String ?: return@mapNotNull null
+            val data = readProperty(raw, "data") as? String ?: return@mapNotNull null
+            if (name.isBlank() || data.isBlank()) return@mapNotNull null
+            SeriesEpisode(
+                name = name,
+                data = data,
+                season = (readProperty(raw, "season") as? Number)?.toInt(),
+                episode = (readProperty(raw, "episode") as? Number)?.toInt(),
+                posterUrl = readProperty(raw, "posterUrl") as? String,
+                description = readProperty(raw, "description") as? String
+            )
+        }.sortedWith(compareBy<SeriesEpisode> { it.season ?: Int.MAX_VALUE }.thenBy { it.episode ?: Int.MAX_VALUE }.thenBy { it.name })
+    }
+
     suspend fun resolve(providerName: String, mediaUrl: String): List<ResolvedStream> {
         val provider = findProvider(providerName)
         val loadMethod = findSuspendMethod(provider, "load", 1)
@@ -261,7 +293,14 @@ object ExtensionRuntime {
             ?: throw IllegalStateException("Provider could not load this title.")
         val dataUrl = readProperty(loadResponse, "dataUrl") as? String
             ?: throw IllegalStateException("Provider returned no playback data.")
+        return resolveDataUrl(providerName, dataUrl)
+    }
 
+    suspend fun resolveEpisode(providerName: String, episodeData: String): List<ResolvedStream> =
+        resolveDataUrl(providerName, episodeData)
+
+    private suspend fun resolveDataUrl(providerName: String, dataUrl: String): List<ResolvedStream> {
+        val provider = findProvider(providerName)
         val links = Collections.synchronizedList(mutableListOf<ResolvedStream>())
         val subtitles = Collections.synchronizedList(mutableListOf<ResolvedSubtitle>())
         val subtitleCallback: (Any?) -> Unit = { subtitle ->
