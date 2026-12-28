@@ -50,6 +50,7 @@
    <Button android:id="@+id/movies_button" android:layout_width="0dp" android:layout_height="66dp" android:layout_weight="1" android:text="MOVIES / VIDEOS /\nSERIES" android:textAllCaps="false" android:textSize="11sp" android:textColor="#FFFFFF" android:backgroundTint="#5B2676"/>
   </LinearLayout>
   <Button android:id="@+id/iptv_button" android:layout_width="match_parent" android:layout_height="58dp" android:layout_marginTop="6dp" android:text="IPTV  •  LIVE CHANNELS" android:textAllCaps="false" android:textSize="13sp" android:textColor="#FFFFFF" android:backgroundTint="#214B3B"/>
+  <Button android:id="@+id/radio_button" android:layout_width="match_parent" android:layout_height="50dp" android:layout_marginTop="6dp" android:text="♫  RADIO STATIONS" android:textAllCaps="false" android:textSize="13sp" android:textColor="#FFFFFF" android:backgroundTint="#315C75"/>
   <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="ADVANCED" android:textColor="#E3D3EF" android:textStyle="bold" android:textSize="11sp" android:paddingTop="18dp" android:paddingBottom="3dp"/>
   <Button android:id="@+id/drm_button" android:layout_width="match_parent" android:layout_height="44dp" android:text="AUTHORIZED DRM SETTINGS" android:textAllCaps="false" android:textSize="11sp" android:textColor="#FFFFFF" android:backgroundTint="#5B2676"/>
  </LinearLayout>
