@@ -3062,18 +3062,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun <T> runSuspendBlocking(block: suspend () -> T): T {
-        @Volatile var completed = false
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
         var result: Result<T>? = null
         block.startCoroutine(object : Continuation<T> {
             override val context = EmptyCoroutineContext
             override fun resumeWith(value: Result<T>) {
                 result = value
-                completed = true
+                completed.set(true)
             }
         })
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
-        while (!completed && System.nanoTime() < deadline) Thread.sleep(5)
-        if (!completed) throw java.util.concurrent.TimeoutException("Provider request timed out after 20 seconds.")
+        while (!completed.get() && System.nanoTime() < deadline) Thread.sleep(5)
+        if (!completed.get()) throw java.util.concurrent.TimeoutException("Provider request timed out after 20 seconds.")
         return result!!.getOrThrow()
     }
 
