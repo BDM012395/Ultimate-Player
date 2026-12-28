@@ -2974,11 +2974,54 @@ class MainActivity : AppCompatActivity() {
                                 loading?.let { results.removeView(it) }
                                 searchResult.onSuccess { (providerResults, failures) ->
                                     providerResults.distinctBy { it.providerName + "|" + it.url }.take(30).forEach { item ->
-                                        addResult(item.title, "${item.providerName} · ${item.mediaType ?: "Media"}") {
+                                        val resultCard = LinearLayout(this@MainActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            gravity = android.view.Gravity.CENTER_VERTICAL
+                                            setPadding(dp(8), dp(7), dp(10), dp(7))
+                                            setBackgroundColor(0xFF1C2634.toInt())
+                                            isClickable = true
+                                            isFocusable = true
+                                        }
+                                        val poster = ImageView(this@MainActivity).apply {
+                                            scaleType = ImageView.ScaleType.CENTER_CROP
+                                            setBackgroundColor(0xFF303846.toInt())
+                                            contentDescription = "${item.title} poster"
+                                        }
+                                        resultCard.addView(poster, LinearLayout.LayoutParams(dp(76), dp(108)))
+                                        val info = LinearLayout(this@MainActivity).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            setPadding(dp(12), dp(2), dp(2), dp(2))
+                                        }
+                                        info.addView(TextView(this@MainActivity).apply {
+                                            text = item.title
+                                            textSize = 14f
+                                            maxLines = 2
+                                            ellipsize = android.text.TextUtils.TruncateAt.END
+                                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                            setTextColor(0xFFFFFFFF.toInt())
+                                        })
+                                        info.addView(TextView(this@MainActivity).apply {
+                                            text = "${item.providerName} · ${item.mediaType ?: "Media"}"
+                                            textSize = 11f
+                                            setTextColor(0xFFD9C6E8.toInt())
+                                            setPadding(0, dp(5), 0, 0)
+                                        })
+                                        resultCard.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+                                        item.posterUrl?.takeIf { it.isNotBlank() }?.let { imageUrl ->
+                                            poster.load(imageUrl, ImageRequest.Builder(this@MainActivity).apply {
+                                                crossfade(true)
+                                                memoryCachePolicy(CachePolicy.ENABLED)
+                                                diskCachePolicy(CachePolicy.ENABLED)
+                                                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                            }.build())
+                                        }
+                                        resultCard.setOnClickListener {
                                             results.visibility = View.GONE
                                             searchBox.clearFocus()
                                             resolveHomeProviderResult(item)
                                         }
+                                        results.addView(resultCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
                                     }
                                     if (providerResults.isEmpty() && localMatches.isEmpty()) {
                                         results.addView(TextView(this@MainActivity).apply {
