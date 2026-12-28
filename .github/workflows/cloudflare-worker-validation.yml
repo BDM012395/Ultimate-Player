@@ -26,4 +26,4 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'path.match(/^\\/v1\\/admin\\/source\\/(sports|iptv|extra-iptv)$/)' cloudflare-admin-worker/worker.js
+          grep -Fq 'path.match(/^\/v1\/admin\/source\/(sports|iptv|extra-iptv)$/)' cloudflare-admin-worker/worker.js
