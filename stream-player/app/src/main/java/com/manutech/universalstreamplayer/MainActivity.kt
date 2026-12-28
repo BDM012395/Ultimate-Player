@@ -2618,28 +2618,6 @@ class MainActivity : AppCompatActivity() {
         var feedHasNext = true
         val feedSeen = mutableSetOf<String>()
 
-        fun applyHomeMode() {
-            results.visibility = View.GONE
-            when (selectedMode) {
-                "Home Feed" -> {
-                    searchBox.visibility = View.GONE
-                    feed.visibility = View.VISIBLE
-                    providerSpinner.visibility = View.VISIBLE
-                    if (feed.childCount == 0) loadHomeFeed(false)
-                }
-                "Search" -> {
-                    feed.visibility = View.GONE
-                    searchBox.visibility = View.VISIBLE
-                    providerSpinner.visibility = View.VISIBLE
-                }
-                else -> {
-                    feed.visibility = View.GONE
-                    searchBox.visibility = View.GONE
-                    providerSpinner.visibility = View.GONE
-                }
-            }
-        }
-
         fun loadHomeFeed(append: Boolean) {
             if (feedLoading || !feedHasNext || selectedMode != "Home Feed") return
             feedLoading = true
@@ -2726,6 +2704,28 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        fun applyHomeMode() {
+            results.visibility = View.GONE
+            when (selectedMode) {
+                "Home Feed" -> {
+                    searchBox.visibility = View.GONE
+                    feed.visibility = View.VISIBLE
+                    providerSpinner.visibility = View.VISIBLE
+                    if (feed.childCount == 0) loadHomeFeed(false)
+                }
+                "Search" -> {
+                    feed.visibility = View.GONE
+                    searchBox.visibility = View.VISIBLE
+                    providerSpinner.visibility = View.VISIBLE
+                }
+                else -> {
+                    feed.visibility = View.GONE
+                    searchBox.visibility = View.GONE
+                    providerSpinner.visibility = View.GONE
+                }
+            }
+        }
+
         fun updateProviderChoices(names: List<String>) {
             homeProviderNames = names.distinct().sorted()
             val choices = listOf("All Providers") + homeProviderNames
@@ -2736,6 +2736,9 @@ class MainActivity : AppCompatActivity() {
             if (selectedProvider !in choices) selectedProvider = "All Providers"
             providerSpinner.setSelection(choices.indexOf(selectedProvider).coerceAtLeast(0), false)
             homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
+            if (selectedMode == "Home Feed" && homeProviderNames.isNotEmpty() && feed.childCount == 0) {
+                loadHomeFeed(false)
+            }
         }
 
         modeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, listOf("Home Feed", "Search", "None")).also {
