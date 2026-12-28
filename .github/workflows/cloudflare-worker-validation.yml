@@ -22,6 +22,8 @@ jobs:
           node-version: "20"
       - name: Check Worker JavaScript syntax
         run: node --check cloudflare-admin-worker/worker.js
+      - name: Test GitHub source GET and PUT routes
+        run: node --test cloudflare-admin-worker/tests/source-routes.test.mjs
       - name: Verify all GitHub source routes are present
         shell: bash
         run: |
