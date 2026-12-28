@@ -273,7 +273,8 @@ class MainActivity : AppCompatActivity() {
         }
         loadLocalLibrary()
         loadCachedMediaCatalog()
-        refreshRemoteMediaCatalog()
+        renderOttHomeFeed()
+        refreshRemoteMediaCatalog { renderOttHomeFeed() }
         // Stream health is checked centrally against online source playlists, never against phone library entries.
         // Stop any older periodic refresh previously scheduled by an installed version.
         androidx.work.WorkManager.getInstance(applicationContext).apply {
@@ -294,6 +295,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.movies_button).setOnClickListener { showMediaCategories() }
         findViewById<Button>(R.id.iptv_button).setOnClickListener { showIptvCategories() }
+        findViewById<Button>(R.id.radio_button).setOnClickListener { showRadioStations() }
         findViewById<Button>(R.id.drm_button).setOnClickListener { showDrmSettings() }
         findViewById<ImageButton>(R.id.home_menu_button).setOnClickListener { showAppDrawer() }
         handleIncomingVideoIntent(intent)
@@ -1532,12 +1534,12 @@ class MainActivity : AppCompatActivity() {
             homeProviderNames = names.distinct().sorted()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                val choices = listOf("All Providers") + homeProviderNames
+                val choices = listOf("None", "All Providers") + homeProviderNames
                 val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
                     it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                 }
                 spinner.adapter = adapter
-                val selected = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+                val selected = homeProviderPrefs.getString("selected_provider", "None") ?: "None"
                 spinner.setSelection(choices.indexOf(selected).takeIf { it >= 0 } ?: 0, false)
             }
         }
@@ -2285,6 +2287,24 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun showRadioStations() {
+        val stations = libraryEntries.filter { it.category.equals("IPTV: Music", true) }
+        if (stations.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Radio")
+                .setMessage("अभी Radio स्टेशन उपलब्ध नहीं हैं। Music/Radio चैनलों वाली M3U playlist Import करें; उसके बाद वे यहाँ दिखाई देंगे।")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val labels = stations.map { "▶  ${it.title}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("RADIO  •  ${stations.size} Stations")
+            .setItems(labels) { _, index ->
+                val station = stations[index]
+                status.text = "Radio: ${station.title}"
+                playSavedStream(station.uri, station.title)
+            }
+            .setNegativeButton("CLOSE", null).show()
+    }
+
     private fun showIptvCategories() {
         val entries = libraryEntries.filter { it.category.startsWith("IPTV: ") }
         val categories = entries.map { it.category.removePrefix("IPTV: ") }.distinct()
@@ -2602,6 +2622,94 @@ class MainActivity : AppCompatActivity() {
         originalParent.addView(screen, android.view.ViewGroup.LayoutParams(-1, -1))
     }
 
+    /**
+     * Builds the OTT-style discovery area from the real online media catalog.
+     * Empty catalog sections stay empty; no sample titles or fake posters are inserted.
+     */
+    private fun renderOttHomeFeed() {
+        val container = findViewById<LinearLayout?>(R.id.home_feed_container) ?: return
+        if (isFinishing || isDestroyed) return
+        container.removeAllViews()
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+        val entries = remoteMediaEntries.toList()
+        if (entries.isEmpty()) {
+            container.addView(TextView(this).apply {
+                text = "DISCOVER\nआपका OTT Home तैयार है। ऑनलाइन कैटलॉग में कंटेंट उपलब्ध होने पर यहाँ Movies, Series और Live Sports दिखाई देंगे।"
+                setTextColor(0xFFD9C6E8.toInt())
+                textSize = 13f
+                setPadding(dp(14), dp(18), dp(14), dp(18))
+                setBackgroundColor(0xFF1B1423.toInt())
+            })
+            return
+        }
+
+        // Compact catalog rows: no oversized hero banner; keep all categories visible.
+        val groups = listOf("Movies", "Series", "Live TV & Sports")
+        groups.forEach { category ->
+            val items = entries.filter { it.category.equals(category, true) }.distinctBy { it.id }.take(12)
+            if (items.isEmpty()) return@forEach
+            container.addView(TextView(this).apply {
+                text = when (category) {
+                    "Movies" -> "MOVIES  •  आपके लिए"
+                    "Series" -> "SERIES  •  BINGE WATCH"
+                    else -> "LIVE TV & SPORTS"
+                }
+                setTextColor(0xFFFFFFFF.toInt()); textSize = 16f; setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(dp(2), dp(8), dp(2), dp(8))
+            })
+            val horizontal = android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                clipToPadding = false
+                setPadding(0, 0, dp(8), dp(8))
+            }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            items.forEach { entry ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(5), dp(5), dp(5), dp(7))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(0xFF211A2A.toInt()); cornerRadius = dp(12).toFloat()
+                    }
+                    isClickable = true; isFocusable = true
+                    setOnClickListener { showRemoteMediaDetails(entry) }
+                }
+                val poster = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    contentDescription = entry.title
+                    setBackgroundColor(0xFF493252.toInt())
+                }
+                card.addView(poster, LinearLayout.LayoutParams(dp(116), dp(142)))
+                if (entry.posterUrl.isNotBlank()) loadHomePoster(entry.posterUrl, poster)
+                card.addView(TextView(this).apply {
+                    text = entry.title; setTextColor(0xFFFFFFFF.toInt()); textSize = 12f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(dp(2), dp(7), dp(2), 0)
+                }, LinearLayout.LayoutParams(dp(116), -2))
+                row.addView(card, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(9) })
+            }
+            horizontal.addView(row)
+            container.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    private fun loadHomePoster(url: String, target: ImageView) {
+        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return
+        target.tag = url
+        iptvLogoExecutor.execute {
+            val bitmap = runCatching {
+                val connection = java.net.URL(url).openConnection().apply {
+                    connectTimeout = 7000
+                    readTimeout = 9000
+                }
+                connection.getInputStream().use { android.graphics.BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (bitmap != null) runOnUiThread {
+                if (!isFinishing && !isDestroyed && target.tag == url) target.setImageBitmap(bitmap)
+            }
+        }
+    }
+
     private fun installHomeSearch() {
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val searchBox = findViewById<EditText>(R.id.home_search_box)
@@ -2609,16 +2717,16 @@ class MainActivity : AppCompatActivity() {
         val results = findViewById<LinearLayout>(R.id.home_search_results)
         val handler = android.os.Handler(mainLooper)
         var pending: Runnable? = null
-        var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+        var selectedProvider = homeProviderPrefs.getString("selected_provider", "None") ?: "None"
 
         fun updateProviderChoices(names: List<String>) {
-            homeProviderNames = names.distinct().sorted()
-            val choices = listOf("All Providers") + homeProviderNames
+            homeProviderNames = names.distinct().filter { it.isNotBlank() }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+            val choices = listOf("None", "All Providers") + homeProviderNames
             val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices).also {
                 it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             }
             providerSpinner.adapter = adapter
-            if (selectedProvider !in choices) selectedProvider = "All Providers"
+            if (selectedProvider !in choices) selectedProvider = "None"
             providerSpinner.setSelection(choices.indexOf(selectedProvider).coerceAtLeast(0), false)
             homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
         }
@@ -2626,11 +2734,21 @@ class MainActivity : AppCompatActivity() {
         providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                selectedProvider = parent?.getItemAtPosition(position)?.toString() ?: "All Providers"
+                selectedProvider = parent?.getItemAtPosition(position)?.toString() ?: "None"
                 homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
-                searchBox.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { query ->
-                    searchBox.setText(query)
-                    searchBox.setSelection(query.length)
+                // None keeps the normal Ultimate Player home screen active.
+                // Provider browsing/search is activated only after an explicit choice.
+                if (selectedProvider == "None") {
+                    ++homeSearchGeneration
+                    results.removeAllViews()
+                    results.visibility = View.GONE
+                } else {
+                    val query = searchBox.text?.toString()?.trim().orEmpty()
+                    if (query.isNotBlank()) {
+                        searchBox.setText("")
+                        searchBox.setText(query)
+                        searchBox.setSelection(query.length)
+                    }
                 }
             }
         }
@@ -2655,15 +2773,8 @@ class MainActivity : AppCompatActivity() {
                         results.visibility = View.GONE
                         return@Runnable
                     }
-                    val normalized = query.lowercase()
-                    val localMatches = libraryEntries.filter { entry ->
-                        val searchable = listOf(entry.title, entry.category, entry.language, entry.seriesName, entry.seasonName).joinToString(" ").lowercase()
-                        searchable.contains(normalized) ||
-                            (normalized in listOf("cricket", "क्रिकेट") && listOf("sport", "cricket", "live").any { searchable.contains(it) }) ||
-                            (normalized in listOf("live tv", "livetv", "टीवी") && entry.category.startsWith("IPTV: ")) ||
-                            (normalized in listOf("रामायण", "ramayan", "ramayana") && listOf("ram", "ramayan", "myth", "devotional", "bhakti").any { searchable.contains(it) })
-                    }.distinctBy { it.uri }.take(15)
-
+                    // Home Search is exclusively for installed CloudStream providers.
+                    // Personal IPTV/M3U/catalog entries remain in their own library screens.
                     fun addResult(title: String, detail: String, onClick: () -> Unit) {
                         results.addView(TextView(this@MainActivity).apply {
                             text = "▶  $title\n     $detail"
@@ -2676,21 +2787,17 @@ class MainActivity : AppCompatActivity() {
                         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
                     }
 
-                    localMatches.forEach { entry ->
-                        addResult(entry.title, "Local · ${entry.category.removePrefix("IPTV: ")}") {
-                            results.visibility = View.GONE
-                            searchBox.clearFocus()
-                            ensurePlayerAttachedToHome()
-                            runCatching {
-                                setPlayerOnlyVisible(true)
-                                play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
-                            }.onFailure { Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show() }
-                        }
-                    }
                     results.visibility = View.VISIBLE
+                    if (selectedProvider == "None") {
+                        results.addView(TextView(this@MainActivity).apply {
+                            text = "Provider कंटेंट देखने के लिए ऊपर All Providers या कोई एक Provider चुनें।"
+                            setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                        })
+                        return@Runnable
+                    }
                     val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
                     if (providers.isEmpty()) {
-                        if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                        results.addView(TextView(this@MainActivity).apply {
                             text = "कोई लोकल परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
                             setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                         })
@@ -2709,13 +2816,48 @@ class MainActivity : AppCompatActivity() {
                                 loading?.let { results.removeView(it) }
                                 searchResult.onSuccess { (providerResults, failures) ->
                                     providerResults.distinctBy { it.providerName + "|" + it.url }.take(30).forEach { item ->
-                                        addResult(item.title, "${item.providerName} · ${item.mediaType ?: "Media"}") {
-                                            results.visibility = View.GONE
-                                            searchBox.clearFocus()
-                                            resolveHomeProviderResult(item)
+                                        val card = LinearLayout(this@MainActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            gravity = android.view.Gravity.CENTER_VERTICAL
+                                            setPadding(dp(8), dp(7), dp(8), dp(7))
+                                            setBackgroundColor(0xFF211A2A.toInt())
+                                            isClickable = true
+                                            isFocusable = true
+                                            setOnClickListener {
+                                                results.visibility = View.GONE
+                                                searchBox.clearFocus()
+                                                resolveHomeProviderResult(item)
+                                            }
                                         }
+                                        val poster = ImageView(this@MainActivity).apply {
+                                            scaleType = ImageView.ScaleType.CENTER_CROP
+                                            contentDescription = item.title
+                                            setBackgroundColor(0xFF493252.toInt())
+                                        }
+                                        card.addView(poster, LinearLayout.LayoutParams(dp(68), dp(88)))
+                                        if (!item.posterUrl.isNullOrBlank()) loadHomePoster(item.posterUrl, poster)
+                                        card.addView(LinearLayout(this@MainActivity).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            setPadding(dp(11), 0, 0, 0)
+                                            addView(TextView(this@MainActivity).apply {
+                                                text = item.title; setTextColor(0xFFFFFFFF.toInt())
+                                                textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
+                                                maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                                            })
+                                            addView(TextView(this@MainActivity).apply {
+                                                text = "${item.providerName} · ${item.mediaType ?: "Media"}"
+                                                setTextColor(0xFFD9C6E8.toInt()); textSize = 11f
+                                                setPadding(0, dp(5), 0, 0)
+                                            })
+                                            addView(TextView(this@MainActivity).apply {
+                                                text = "▶  देखने के लिए चुनें"
+                                                setTextColor(0xFFFFD27A.toInt()); textSize = 11f
+                                                setPadding(0, dp(7), 0, 0)
+                                            })
+                                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                                        results.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
                                     }
-                                    if (providerResults.isEmpty() && localMatches.isEmpty()) {
+                                    if (providerResults.isEmpty()) {
                                         results.addView(TextView(this@MainActivity).apply {
                                             text = if (failures.isNotEmpty()) "Provider खोज पूरी नहीं हो सकी। Extensions & Providers में provider status जाँचें।" else "कोई संबंधित चैनल या वीडियो नहीं मिला।"
                                             setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -2727,7 +2869,7 @@ class MainActivity : AppCompatActivity() {
                                         })
                                     }
                                 }.onFailure { error ->
-                                    if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                                    results.addView(TextView(this@MainActivity).apply {
                                         text = "Provider search error: ${error.message ?: error.javaClass.simpleName}"
                                         setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                                     })
