@@ -3036,11 +3036,15 @@ class MainActivity : AppCompatActivity() {
                 feedPage = 0
                 feedHasNext = true
                 applyHomeMode()
+                // Provider selection is a browse action: immediately show that provider's
+                // homepage categories without requiring a search query or button press.
+                // Search remains optional and starts only when the user enters a query.
+                homeSearchGeneration++
+                pending?.let { handler.removeCallbacks(it) }
+                searchBox.text?.clear()
+                results.removeAllViews()
+                results.visibility = View.GONE
                 if (selectedProvider != "None") loadHomeFeed(false)
-                searchBox.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { query ->
-                    searchBox.setText(query)
-                    searchBox.setSelection(query.length)
-                }
             }
         }
 
