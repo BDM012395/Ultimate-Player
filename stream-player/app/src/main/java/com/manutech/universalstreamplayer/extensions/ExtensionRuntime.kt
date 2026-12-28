@@ -419,8 +419,11 @@ object ExtensionRuntime {
      * for every homepage category declared by the provider. Search is deliberately
      * not used as a fallback: providers without a homepage simply return no sections.
      */
-    suspend fun getMainPage(providerName: String, page: Int): List<HomePageSection> =
-        getMainPageProgressive(providerName, page) { }
+    suspend fun getMainPage(providerName: String, page: Int): List<HomePageSection> {
+        val sections = mutableListOf<HomePageSection>()
+        getMainPageProgressive(providerName, page) { section -> sections.add(section) }
+        return sections
+    }
 
     /** Emits each completed category immediately; callback order follows completion order. */
     fun getMainPageProgressive(
@@ -431,7 +434,7 @@ object ExtensionRuntime {
         require(page >= 1) { "Homepage page numbers start at 1." }
         val provider = findProvider(providerName)
         val entries = (readProperty(provider, "mainPage") as? Iterable<*>)?.filterNotNull().orEmpty()
-        if (entries.isEmpty()) return emptyList()
+        if (entries.isEmpty()) return false
         val method = findSuspendMethod(provider, "getMainPage", 2)
         val requestClass = Class.forName("com.lagradost.cloudstream3.MainPageRequest", true, provider.javaClass.classLoader)
         val constructor = requestClass.constructors.firstOrNull { it.parameterCount == 3 }
