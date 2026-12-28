@@ -194,7 +194,7 @@ class MainActivity : AppCompatActivity() {
         manualActionBar?.visibility = View.GONE
         applySavedPlayerLanguageDefaults()
         Thread {
-            runCatching { com.manutech.universalstreamplayer.extensions.ExtensionRuntime.loadInstalled(applicationContext) }
+            runCatching { com.manutech.universalstreamplayer.extensions.ExtensionRuntime.loadInstalled(this@MainActivity) }
                 .onFailure { android.util.Log.e("UltimateExtensions", "Installed provider loading failed", it) }
         }.start()
         pv.controllerShowTimeoutMs = 2500
@@ -1530,7 +1530,7 @@ class MainActivity : AppCompatActivity() {
         val spinner = findViewById<Spinner?>(R.id.home_provider_spinner) ?: return
         homeSearchExecutor.execute {
             val names = runCatching {
-                ExtensionRuntime.loadInstalled(applicationContext)
+                ExtensionRuntime.loadInstalled(this@MainActivity)
                 ExtensionRuntime.providerInfo()
             }.getOrDefault(emptyList())
             val providerInfos = names.distinctBy { it.name }.sortedBy { it.name }
@@ -2903,7 +2903,7 @@ class MainActivity : AppCompatActivity() {
 
         homeSearchExecutor.execute {
             runCatching {
-                ExtensionRuntime.loadInstalled(applicationContext)
+                ExtensionRuntime.loadInstalled(this@MainActivity)
                 ExtensionRuntime.providerInfo()
             }.onSuccess { infos -> runOnUiThread { updateProviderChoices(infos) } }
                 .onFailure { android.util.Log.w("UltimateHomeSearch", "Provider list unavailable", it) }
