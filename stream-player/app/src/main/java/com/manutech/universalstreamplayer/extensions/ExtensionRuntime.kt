@@ -493,7 +493,7 @@ object ExtensionRuntime {
         val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(entries.size, 4).coerceAtLeast(1))
         val completion = java.util.concurrent.ExecutorCompletionService<List<HomePageSection>>(pool)
         return try {
-            entries.forEach { entry -> completion.submit<List<HomePageSection>> { fetch(entry) } }
+            entries.forEach { entry -> completion.submit { fetch(entry) } }
             repeat(entries.size) {
                 runCatching { completion.take().get().forEach(onSection) }
                     .onFailure { android.util.Log.w("ExtensionRuntime", "Homepage category failed for $providerName", it) }
