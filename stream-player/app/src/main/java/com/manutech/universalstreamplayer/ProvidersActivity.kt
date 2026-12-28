@@ -8,6 +8,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.manutech.universalstreamplayer.extensions.ExtensionRuntime
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 class ProvidersActivity : AppCompatActivity() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -36,22 +38,28 @@ class ProvidersActivity : AppCompatActivity() {
     private fun loadProviders() {
         list.addView(label("Loading installed providers…", 13, 0xFFB8C0CC.toInt()))
         worker.execute {
-            val names = runCatching {
+            val task = FutureTask<List<String>> {
                 ExtensionRuntime.loadInstalled(this@ProvidersActivity)
                 ExtensionRuntime.providerNames()
-            }.getOrElse { error ->
-                runOnUiThread {
-                    list.addView(label("Could not load providers: ${error.message ?: error.javaClass.simpleName}", 13, 0xFFFFB6B6.toInt()))
-                }
-                return@execute
             }
+            Thread(task, "provider-list-discovery").apply { isDaemon = true }.start()
+            val result = runCatching { task.get(30, TimeUnit.SECONDS) }
+            if (result.isFailure) task.cancel(true)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val loading = (0 until list.childCount).map { list.getChildAt(it) }
                     .filterIsInstance<TextView>()
                     .firstOrNull { it.text.toString().startsWith("Loading installed providers") }
                 loading?.let { list.removeView(it) }
-                if (names.isEmpty()) {
+                val names = result.getOrElse { error ->
+                    android.util.Log.e("UltimateProviders", "Provider discovery failed or timed out", error)
+                    list.addView(label(
+                        "Provider discovery timed out or failed. Check installed .cs3 files and provider compatibility, then retry.",
+                        13, 0xFFFFB6B6.toInt()
+                    ))
+                    emptyList()
+                }
+                if (names.isEmpty() && result.isSuccess) {
                     list.addView(label("No providers are loaded. Open Extensions & Providers to add a repository and install providers.", 13, 0xFFB8C0CC.toInt()))
                 } else {
                     names.distinct().sorted().forEach { name ->
