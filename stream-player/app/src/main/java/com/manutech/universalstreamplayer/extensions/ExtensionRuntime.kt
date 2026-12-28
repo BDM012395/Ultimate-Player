@@ -20,6 +20,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
 import org.json.JSONObject
@@ -78,7 +79,6 @@ object ExtensionRuntime {
     private const val BASE_PLUGIN = "com.lagradost.cloudstream3.plugins.BasePlugin"
     private const val API_HOLDER = "com.lagradost.cloudstream3.APIHolder"
 
-    @Synchronized
     fun load(context: Context, packageFile: File, expectedSha256: String): LoadedExtension {
         // Initialize the Android-specific CloudStream API context before extension
         // code runs; the JVM target intentionally has a no-op context bridge.
@@ -145,7 +145,6 @@ object ExtensionRuntime {
         return loadedExtension
     }
 
-    @Synchronized
     fun loadInstalled(context: Context): List<LoadedExtension> {
         val directory = File(context.filesDir, "extensions")
         if (!directory.isDirectory) return emptyList()
@@ -163,41 +162,56 @@ object ExtensionRuntime {
                 }
             }
 
-        return directory.listFiles { file ->
+        val packages = directory.listFiles { file ->
             file.isFile && file.extension.equals("cs3", ignoreCase = true)
-        }?.sortedBy { it.name }?.mapNotNull { packageFile ->
+        }?.sortedBy { it.name } ?: return emptyList()
+        val loadedNow = mutableListOf<LoadedExtension>()
+
+        packages.forEach { packageFile ->
             val hashFile = File(directory, packageFile.name + ".sha256")
             val previousPackage = File(directory, packageFile.name + ".previous")
             val previousHash = File(directory, hashFile.name + ".previous")
 
-            val current = if (hashFile.isFile) {
-                runCatching { load(context, packageFile, hashFile.readText().trim()) }.getOrNull()
-            } else null
+            fun attemptLoad(file: File, hash: File): LoadedExtension? {
+                if (!hash.isFile) return null
+                // Third-party provider startup can block indefinitely. Bound the wait
+                // so UI screens can report a failed provider instead of spinning forever.
+                val task = FutureTask<LoadedExtension> {
+                    load(context.applicationContext, file, hash.readText().trim())
+                }
+                Thread(task, "provider-load-" + file.name).apply { isDaemon = true }.start()
+                return try {
+                    task.get(20, TimeUnit.SECONDS)
+                } catch (error: java.util.concurrent.TimeoutException) {
+                    task.cancel(true)
+                    android.util.Log.e("ExtensionRuntime", "Timed out loading installed provider " + file.name, error)
+                    null
+                } catch (error: Throwable) {
+                    android.util.Log.e("ExtensionRuntime", "Could not load installed provider " + file.name, error)
+                    null
+                }
+            }
 
+            val current = attemptLoad(packageFile, hashFile)
             if (current != null) {
-                // The new version has passed hash verification and runtime loading.
                 previousPackage.delete()
                 previousHash.delete()
-                current
+                loadedNow.add(current)
             } else if (previousPackage.isFile && previousHash.isFile) {
-                // A verified download can still be incompatible at runtime. Restore
-                // the last-known-good package rather than leaving a broken update.
                 removeRegisteredProviders(context, packageFile.absolutePath)
                 packageFile.delete()
                 hashFile.delete()
                 val restoredPackage = previousPackage.renameTo(packageFile)
                 val restoredHash = previousHash.renameTo(hashFile)
                 if (restoredPackage && restoredHash) {
-                    runCatching { load(context, packageFile, hashFile.readText().trim()) }.getOrNull()
+                    attemptLoad(packageFile, hashFile)?.let(loadedNow::add)
                 } else {
                     if (restoredPackage) packageFile.renameTo(previousPackage)
                     if (restoredHash) hashFile.renameTo(previousHash)
-                    null
                 }
-            } else {
-                null
             }
-        } ?: emptyList()
+        }
+        return loadedNow
     }
 
     private fun removeRegisteredProviders(context: Context, packagePath: String) {
