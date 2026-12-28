@@ -2756,14 +2756,14 @@ class MainActivity : AppCompatActivity() {
                                         val requestHeaders = Headers.Builder().apply {
                                             item.posterHeaders.forEach { (key, value) -> add(key, value) }
                                         }.build()
-                                        poster.load(imageUrl, ImageRequest.Builder(this).apply {
+                                        poster.load(imageUrl, {
                                             headers(requestHeaders)
                                             crossfade(true)
                                             memoryCachePolicy(CachePolicy.ENABLED)
                                             diskCachePolicy(CachePolicy.ENABLED)
                                             placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
                                             error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
-                                        }.build())
+                                        }
                                     }
                                     card.setOnClickListener {
                                         showHomeItemDetails(
@@ -3020,7 +3020,7 @@ class MainActivity : AppCompatActivity() {
                                                 diskCachePolicy(CachePolicy.ENABLED)
                                                 placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
                                                 error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
-                                            }.build())
+                                            }
                                         }
                                         resultCard.setOnClickListener {
                                             results.visibility = View.GONE
@@ -3116,14 +3116,14 @@ class MainActivity : AppCompatActivity() {
             val imageHeaders = Headers.Builder().apply {
                 item.posterHeaders.forEach { (key, value) -> add(key, value) }
             }.build()
-            backdrop.load(backdropUrl, ImageRequest.Builder(this).apply {
+            backdrop.load(backdropUrl, {
                 headers(imageHeaders)
                 crossfade(true)
                 memoryCachePolicy(CachePolicy.ENABLED)
                 diskCachePolicy(CachePolicy.ENABLED)
                 placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
                 error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
-            }.build())
+            }
         }
         item.logoUrl?.takeIf { it.isNotBlank() }?.let { logoUrl ->
             val logo = ImageView(this).apply {
