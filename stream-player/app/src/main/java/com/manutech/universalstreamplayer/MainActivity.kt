@@ -2902,7 +2902,7 @@ class MainActivity : AppCompatActivity() {
         homeSearchExecutor.execute {
             runCatching {
                 ExtensionRuntime.loadInstalled(applicationContext)
-                ExtensionRuntime.providerNames()
+                ExtensionRuntime.providerInfo()
             }.onSuccess { infos -> runOnUiThread { updateProviderChoices(infos) } }
                 .onFailure { android.util.Log.w("UltimateHomeSearch", "Provider list unavailable", it) }
         }
