@@ -469,7 +469,15 @@ object ExtensionRuntime {
             return responseItems.mapNotNull { pageList ->
                 if (pageList == null) return@mapNotNull null
                 val sectionName = (readProperty(pageList, "name") as? String).orEmpty().ifBlank { name }
-                val sectionHorizontal = readProperty(pageList, "isHorizontalImages") as? Boolean ?: horizontal
+                // The provider's MainPageRequest is the authoritative category layout hint.
+                // Some CloudStream providers return MainPageList with its default false flag
+                // even when the request was explicitly horizontal; do not let that default
+                // silently turn poster rails into full-width vertical cards.
+                val responseHorizontal =
+                    (readProperty(pageList, "isHorizontalImages") as? Boolean)
+                        ?: (readProperty(pageList, "horizontalImages") as? Boolean)
+                        ?: false
+                val sectionHorizontal = horizontal || responseHorizontal
                 val items = (readProperty(pageList, "list") as? Iterable<*>)?.mapNotNull { item ->
                     if (item == null) return@mapNotNull null
                     val title = readProperty(item, "name") as? String ?: return@mapNotNull null
