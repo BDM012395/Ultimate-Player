@@ -29,6 +29,10 @@ import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import android.widget.*
+import coil.load
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import okhttp3.Headers
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -2672,22 +2676,73 @@ class MainActivity : AppCompatActivity() {
                                 })
                                 visibleItems.forEach { item ->
                                     cardCount++
-                                    feed.addView(TextView(this).apply {
-                                        text = "▶  ${item.title}\n     ${item.providerName} · ${item.mediaType ?: "Media"}"
-                                        textSize = 14f
-                                        setTextColor(0xFFFFFFFF.toInt())
-                                        setPadding(dp(14), dp(13), dp(14), dp(13))
+                                    val card = LinearLayout(this).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = android.view.Gravity.CENTER_VERTICAL
+                                        setPadding(dp(8), dp(8), dp(10), dp(8))
                                         setBackgroundColor(0xFF1C2634.toInt())
                                         isClickable = true
                                         isFocusable = true
-                                        setOnClickListener {
-                                            resolveHomeProviderResult(
-                                                ExtensionRuntime.ProviderSearchResult(
-                                                    item.providerName, item.title, item.url, item.posterUrl, item.mediaType
-                                                )
+                                    }
+                                    val poster = ImageView(this).apply {
+                                        scaleType = ImageView.ScaleType.CENTER_CROP
+                                        setBackgroundColor(0xFF303846.toInt())
+                                        contentDescription = "${item.title} poster"
+                                    }
+                                    val posterWidth = if (section.items.any { it.horizontalImages }) dp(132) else dp(104)
+                                    val posterHeight = if (section.items.any { it.horizontalImages }) dp(82) else dp(146)
+                                    card.addView(poster, LinearLayout.LayoutParams(posterWidth, posterHeight))
+                                    val details = LinearLayout(this).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        setPadding(dp(12), dp(2), dp(2), dp(2))
+                                    }
+                                    details.addView(TextView(this).apply {
+                                        text = item.title
+                                        textSize = 15f
+                                        maxLines = 2
+                                        ellipsize = android.text.TextUtils.TruncateAt.END
+                                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                        setTextColor(0xFFFFFFFF.toInt())
+                                    })
+                                    details.addView(TextView(this).apply {
+                                        text = listOfNotNull(item.providerName, item.mediaType, item.year, item.quality).joinToString(" · ")
+                                        textSize = 11f
+                                        setTextColor(0xFFD9C6E8.toInt())
+                                        setPadding(0, dp(5), 0, 0)
+                                    })
+                                    item.plot?.takeIf { it.isNotBlank() }?.let { plot ->
+                                        details.addView(TextView(this).apply {
+                                            text = plot
+                                            textSize = 11f
+                                            maxLines = 2
+                                            ellipsize = android.text.TextUtils.TruncateAt.END
+                                            setTextColor(0xFFB8C0CC.toInt())
+                                            setPadding(0, dp(5), 0, 0)
+                                        })
+                                    }
+                                    card.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                                    val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                                    if (!imageUrl.isNullOrBlank()) {
+                                        val requestHeaders = Headers.Builder().apply {
+                                            item.posterHeaders.forEach { (key, value) -> add(key, value) }
+                                        }.build()
+                                        poster.load(imageUrl, ImageRequest.Builder(this).apply {
+                                            headers(requestHeaders)
+                                            crossfade(true)
+                                            memoryCachePolicy(CachePolicy.ENABLED)
+                                            diskCachePolicy(CachePolicy.ENABLED)
+                                            placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                            error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                        }.build())
+                                    }
+                                    card.setOnClickListener {
+                                        resolveHomeProviderResult(
+                                            ExtensionRuntime.ProviderSearchResult(
+                                                item.providerName, item.title, item.url, item.posterUrl, item.mediaType
                                             )
-                                        }
-                                    }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                                        )
+                                    }
+                                    feed.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
                                 }
                             }
                         }
