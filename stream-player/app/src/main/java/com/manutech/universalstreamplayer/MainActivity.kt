@@ -2681,7 +2681,7 @@ class MainActivity : AppCompatActivity() {
                 tag = "home-feed-loading"
             }
             feed.addView(loading)
-            val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
+            val providers = if (selectedProvider == "All Providers" || selectedProvider == "None") homeProviderNames else listOf(selectedProvider)
             if (providers.isEmpty()) {
                 feedLoading = false
                 loading.text = "कोई CloudStream Provider उपलब्ध नहीं है।"
@@ -2939,7 +2939,7 @@ class MainActivity : AppCompatActivity() {
                     val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
                     if (providers.isEmpty()) {
                         results.addView(TextView(this@MainActivity).apply {
-                            text = "कोई लोकल परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
+                            text = "कोई CloudStream Provider परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
                             setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                         })
                         return@Runnable
