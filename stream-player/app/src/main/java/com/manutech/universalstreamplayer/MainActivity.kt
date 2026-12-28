@@ -4409,7 +4409,7 @@ class MainActivity : AppCompatActivity() {
             rootContent.addView(
                 playerContainer,
                 targetIndex.coerceAtMost(rootContent.childCount),
-                LinearLayout.LayoutParams(-1, (280 * resources.displayMetrics.density).toInt())
+                LinearLayout.LayoutParams(-1, (230 * resources.displayMetrics.density).toInt())
             )
         }
         findViewById<View?>(R.id.home_search_results)?.visibility = View.GONE
