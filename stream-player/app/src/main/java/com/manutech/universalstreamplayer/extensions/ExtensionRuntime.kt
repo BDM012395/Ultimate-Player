@@ -28,7 +28,13 @@ object ExtensionRuntime {
         val title: String,
         val url: String,
         val posterUrl: String?,
-        val mediaType: String?
+        val mediaType: String?,
+        val posterHeaders: Map<String, String> = emptyMap(),
+        val backgroundPosterUrl: String? = null,
+        val logoUrl: String? = null,
+        val year: String? = null,
+        val quality: String? = null,
+        val plot: String? = null
     )
 
     data class ResolvedSubtitle(
@@ -237,7 +243,13 @@ object ExtensionRuntime {
                 title = title,
                 url = url,
                 posterUrl = readProperty(item, "posterUrl") as? String,
-                mediaType = readProperty(item, "type")?.toString()
+                mediaType = readProperty(item, "type")?.toString(),
+                posterHeaders = stringHeaders(readProperty(item, "posterHeaders")),
+                backgroundPosterUrl = readProperty(item, "backgroundPosterUrl") as? String,
+                logoUrl = readProperty(item, "logoUrl") as? String,
+                year = readProperty(item, "year")?.toString(),
+                quality = readProperty(item, "quality")?.toString(),
+                plot = readProperty(item, "plot") as? String
             )
         }
     }
