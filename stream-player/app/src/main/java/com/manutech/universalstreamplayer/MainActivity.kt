@@ -2756,7 +2756,7 @@ class MainActivity : AppCompatActivity() {
                                         val requestHeaders = Headers.Builder().apply {
                                             item.posterHeaders.forEach { (key, value) -> add(key, value) }
                                         }.build()
-                                        poster.load(imageUrl, {
+                                        poster.load(imageUrl) {
                                             headers(requestHeaders)
                                             crossfade(true)
                                             memoryCachePolicy(CachePolicy.ENABLED)
@@ -3013,7 +3013,7 @@ class MainActivity : AppCompatActivity() {
                                             val searchHeaders = Headers.Builder().apply {
                                                 item.posterHeaders.forEach { (key, value) -> add(key, value) }
                                             }.build()
-                                            poster.load(imageUrl, ImageRequest.Builder(this@MainActivity).apply {
+                                            poster.load(imageUrl) {
                                                 headers(searchHeaders)
                                                 crossfade(true)
                                                 memoryCachePolicy(CachePolicy.ENABLED)
@@ -3116,7 +3116,7 @@ class MainActivity : AppCompatActivity() {
             val imageHeaders = Headers.Builder().apply {
                 item.posterHeaders.forEach { (key, value) -> add(key, value) }
             }.build()
-            backdrop.load(backdropUrl, {
+            backdrop.load(backdropUrl) {
                 headers(imageHeaders)
                 crossfade(true)
                 memoryCachePolicy(CachePolicy.ENABLED)
