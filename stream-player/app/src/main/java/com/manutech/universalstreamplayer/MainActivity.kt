@@ -2606,10 +2606,125 @@ class MainActivity : AppCompatActivity() {
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val searchBox = findViewById<EditText>(R.id.home_search_box)
         val providerSpinner = findViewById<Spinner>(R.id.home_provider_spinner)
+        val modeSpinner = findViewById<Spinner>(R.id.home_mode_spinner)
         val results = findViewById<LinearLayout>(R.id.home_search_results)
+        val feed = findViewById<LinearLayout>(R.id.home_feed_container)
         val handler = android.os.Handler(mainLooper)
         var pending: Runnable? = null
         var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+        var selectedMode = homeProviderPrefs.getString("home_mode", "Home Feed") ?: "Home Feed"
+        var feedPage = 0
+        var feedLoading = false
+        var feedHasNext = true
+        val feedSeen = mutableSetOf<String>()
+
+        fun applyHomeMode() {
+            results.visibility = View.GONE
+            when (selectedMode) {
+                "Home Feed" -> {
+                    searchBox.visibility = View.GONE
+                    feed.visibility = View.VISIBLE
+                    providerSpinner.visibility = View.VISIBLE
+                    if (feed.childCount == 0) loadHomeFeed(false)
+                }
+                "Search" -> {
+                    feed.visibility = View.GONE
+                    searchBox.visibility = View.VISIBLE
+                    providerSpinner.visibility = View.VISIBLE
+                }
+                else -> {
+                    feed.visibility = View.GONE
+                    searchBox.visibility = View.GONE
+                    providerSpinner.visibility = View.GONE
+                }
+            }
+        }
+
+        fun loadHomeFeed(append: Boolean) {
+            if (feedLoading || !feedHasNext || selectedMode != "Home Feed") return
+            feedLoading = true
+            val requestedPage = if (append) feedPage + 1 else 1
+            if (!append) {
+                feed.removeAllViews()
+                feedSeen.clear()
+                feedPage = 0
+                feedHasNext = true
+            }
+            feed.addView(TextView(this).apply {
+                text = if (requestedPage == 1) "होम कंटेंट लोड हो रहा है…" else "अगला पेज लोड हो रहा है…"
+                setTextColor(0xFFD9C6E8.toInt())
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                tag = "home-feed-loading"
+            })
+            val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
+            homeSearchExecutor.execute {
+                val outcomes = providers.mapNotNull { provider ->
+                    runCatching { provider to runSuspendBlocking { ExtensionRuntime.getMainPage(provider, requestedPage) } }
+                        .getOrElse {
+                            android.util.Log.w("UltimateHomeFeed", "getMainPage failed for $provider page $requestedPage", it)
+                            null
+                        }
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    (0 until feed.childCount).map { feed.getChildAt(it) }
+                        .filter { it.tag == "home-feed-loading" }.forEach { feed.removeView(it) }
+                    feedLoading = false
+                    if (!append) feedPage = requestedPage else feedPage = requestedPage
+                    feedHasNext = outcomes.any { (_, sections) -> sections.any { it.hasNext } }
+                    var cardCount = 0
+                    outcomes.forEach { (provider, sections) ->
+                        sections.forEach { section ->
+                            val visibleItems = section.items.filter { item ->
+                                feedSeen.add(provider + "|" + section.name + "|" + item.url)
+                            }
+                            if (visibleItems.isNotEmpty()) {
+                                feed.addView(TextView(this).apply {
+                                    text = section.name
+                                    textSize = 17f
+                                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                    setTextColor(0xFFD6A84B.toInt())
+                                    setPadding(dp(4), dp(16), dp(4), dp(7))
+                                })
+                                visibleItems.forEach { item ->
+                                    cardCount++
+                                    feed.addView(TextView(this).apply {
+                                        text = "▶  ${item.title}\n     ${item.providerName} · ${item.mediaType ?: "Media"}"
+                                        textSize = 14f
+                                        setTextColor(0xFFFFFFFF.toInt())
+                                        setPadding(dp(14), dp(13), dp(14), dp(13))
+                                        setBackgroundColor(0xFF1C2634.toInt())
+                                        isClickable = true
+                                        isFocusable = true
+                                        setOnClickListener {
+                                            resolveHomeProviderResult(
+                                                ExtensionRuntime.ProviderSearchResult(
+                                                    item.providerName, item.title, item.url, item.posterUrl, item.mediaType
+                                                )
+                                            )
+                                        }
+                                    }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                                }
+                            }
+                        }
+                    }
+                    if (cardCount == 0 && feedPage == 1) {
+                        feed.addView(TextView(this).apply {
+                            text = if (outcomes.isEmpty()) "Provider Home Feed लोड नहीं हो पाया। Provider और Internet connection जाँचें।"
+                                   else "चुने हुए Providers ने Homepage Content नहीं दिया।"
+                            setTextColor(0xFFD9C6E8.toInt())
+                            setPadding(dp(12), dp(16), dp(12), dp(16))
+                        })
+                    } else if (!feedHasNext) {
+                        feed.addView(TextView(this).apply {
+                            text = "अभी के लिए इतना ही कंटेंट उपलब्ध है।"
+                            setTextColor(0xFFB8C0CC.toInt())
+                            setPadding(dp(12), dp(14), dp(12), dp(14))
+                        })
+                    }
+                }
+            }
+        }
 
         fun updateProviderChoices(names: List<String>) {
             homeProviderNames = names.distinct().sorted()
@@ -2623,11 +2738,34 @@ class MainActivity : AppCompatActivity() {
             homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
         }
 
+        modeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, listOf("Home Feed", "Search", "None")).also {
+            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        modeSpinner.setSelection(listOf("Home Feed", "Search", "None").indexOf(selectedMode).coerceAtLeast(0), false)
+        modeSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedMode = parent?.getItemAtPosition(position)?.toString() ?: "Home Feed"
+                homeProviderPrefs.edit().putString("home_mode", selectedMode).apply()
+                if (selectedMode == "Home Feed") {
+                    feedPage = 0
+                    feedHasNext = true
+                    loadHomeFeed(false)
+                }
+                applyHomeMode()
+            }
+        }
+
         providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 selectedProvider = parent?.getItemAtPosition(position)?.toString() ?: "All Providers"
                 homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
+                if (selectedMode == "Home Feed") {
+                    feedPage = 0
+                    feedHasNext = true
+                    loadHomeFeed(false)
+                }
                 searchBox.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { query ->
                     searchBox.setText(query)
                     searchBox.setSelection(query.length)
@@ -2647,6 +2785,7 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 pending?.let { handler.removeCallbacks(it) }
+                if (selectedMode != "Search") return
                 val query = s?.toString()?.trim().orEmpty()
                 val generation = ++homeSearchGeneration
                 val task = Runnable {
@@ -2741,6 +2880,13 @@ class MainActivity : AppCompatActivity() {
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
+        applyHomeMode()
+        rootScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            if (selectedMode == "Home Feed" && rootScroll.getChildAt(0) != null) {
+                val child = rootScroll.getChildAt(0)
+                if (scrollY + rootScroll.height >= child.height - dp(420)) loadHomeFeed(true)
+            }
+        }
     }
 
     private suspend fun searchHomeProviders(
@@ -2758,6 +2904,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return results to failures
+    }
+
+    private fun <T> runSuspendBlocking(block: suspend () -> T): T {
+        var result: Result<T>? = null
+        block.startCoroutine(object : Continuation<T> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(value: Result<T>) { result = value }
+        })
+        while (result == null) Thread.sleep(5)
+        return result!!.getOrThrow()
     }
 
     private fun <T> runHomeSuspend(block: suspend () -> T, callback: (Result<T>) -> Unit) {
