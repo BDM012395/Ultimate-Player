@@ -37,7 +37,7 @@ class ProvidersActivity : AppCompatActivity() {
         list.addView(label("Loading installed providers…", 13, 0xFFB8C0CC.toInt()))
         worker.execute {
             val names = runCatching {
-                ExtensionRuntime.loadInstalled(applicationContext)
+                ExtensionRuntime.loadInstalled(this@ProvidersActivity)
                 ExtensionRuntime.providerNames()
             }.getOrElse { error ->
                 runOnUiThread {
