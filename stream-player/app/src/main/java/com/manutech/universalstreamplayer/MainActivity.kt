@@ -143,7 +143,10 @@ class MainActivity : AppCompatActivity() {
         java.util.concurrent.LinkedBlockingQueue(160)
     ) { task -> Thread(task, "iptv-logo-loader").apply { isDaemon = true } }
     private val libraryPrefs by lazy { getSharedPreferences("nova_local_library", MODE_PRIVATE) }
-    private val homeSearchExecutor = Executors.newSingleThreadExecutor()
+    // Independent pools prevent a slow homepage provider from starving title search.
+    private val homeSearchExecutor = Executors.newFixedThreadPool(4) { task -> Thread(task, "home-provider-search").apply { isDaemon = true } }
+    private val homeFeedExecutor = Executors.newFixedThreadPool(5) { task -> Thread(task, "home-provider-feed").apply { isDaemon = true } }
+    private val homeProviderExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "home-provider-discovery").apply { isDaemon = true } }
     @Volatile private var homeSearchGeneration = 0
     @Volatile private var homeProviderNames: List<String> = emptyList()
     private val homeProviderPrefs by lazy { getSharedPreferences("home_provider_selection", MODE_PRIVATE) }
@@ -2678,23 +2681,31 @@ class MainActivity : AppCompatActivity() {
                 tag = "home-feed-loading"
             })
             val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
-            homeSearchExecutor.execute {
-                val outcomes = providers.mapNotNull { provider ->
-                    runCatching { provider to runSuspendBlocking { ExtensionRuntime.getMainPage(provider, requestedPage) } }
-                        .getOrElse {
-                            android.util.Log.w("UltimateHomeFeed", "getMainPage failed for $provider page $requestedPage", it)
-                            null
-                        }
+            homeFeedExecutor.execute {
+                // Provider calls are independent; a slow provider no longer serializes the whole feed.
+                val outcomes = java.util.concurrent.ConcurrentHashMap<String, List<ExtensionRuntime.HomePageSection>>()
+                val failures = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+                val tasks = providers.map { provider ->
+                    java.util.concurrent.CompletableFuture.runAsync({
+                        runCatching { runSuspendBlocking { ExtensionRuntime.getMainPage(provider, requestedPage) } }
+                            .onSuccess { outcomes[provider] = it }
+                            .onFailure {
+                                failures.add(provider)
+                                android.util.Log.w("UltimateHomeFeed", "getMainPage failed for $provider page $requestedPage", it)
+                            }
+                    }, homeFeedExecutor)
                 }
+                java.util.concurrent.CompletableFuture.allOf(*tasks.toTypedArray()).join()
+                val orderedOutcomes = providers.mapNotNull { provider -> outcomes[provider]?.let { provider to it } }
                 runOnUiThread {
                     if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
                     (0 until feed.childCount).map { feed.getChildAt(it) }
                         .filter { it.tag == "home-feed-loading" }.forEach { feed.removeView(it) }
                     feedLoading = false
                     if (!append) feedPage = requestedPage else feedPage = requestedPage
-                    feedHasNext = outcomes.any { (_, sections) -> sections.any { it.hasNext } }
+                    feedHasNext = orderedOutcomes.any { (_, sections) -> sections.any { it.hasNext } }
                     var cardCount = 0
-                    outcomes.forEach { (provider, sections) ->
+                    orderedOutcomes.forEach { (provider, sections) ->
                         sections.forEach { section ->
                             val visibleItems = section.items.filter { item ->
                                 feedSeen.add(provider + "|" + section.name + "|" + item.url)
@@ -2881,7 +2892,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        homeSearchExecutor.execute {
+        homeProviderExecutor.execute {
             runCatching {
                 ExtensionRuntime.loadInstalled(this@MainActivity)
                 ExtensionRuntime.providerInfo()
@@ -2902,14 +2913,7 @@ class MainActivity : AppCompatActivity() {
                         results.visibility = View.GONE
                         return@Runnable
                     }
-                    val normalized = query.lowercase()
-                    val localMatches = libraryEntries.filter { entry ->
-                        val searchable = listOf(entry.title, entry.category, entry.language, entry.seriesName, entry.seasonName).joinToString(" ").lowercase()
-                        searchable.contains(normalized) ||
-                            (normalized in listOf("cricket", "क्रिकेट") && listOf("sport", "cricket", "live").any { searchable.contains(it) }) ||
-                            (normalized in listOf("live tv", "livetv", "टीवी") && entry.category.startsWith("IPTV: ")) ||
-                            (normalized in listOf("रामायण", "ramayan", "ramayana") && listOf("ram", "ramayan", "myth", "devotional", "bhakti").any { searchable.contains(it) })
-                    }.distinctBy { it.uri }.take(15)
+                    // The top-level Home search is CloudStream-provider-only; local/IPTV search remains in its own screens.
 
                     fun addResult(title: String, detail: String, onClick: () -> Unit) {
                         results.addView(TextView(this@MainActivity).apply {
@@ -2923,21 +2927,10 @@ class MainActivity : AppCompatActivity() {
                         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
                     }
 
-                    localMatches.forEach { entry ->
-                        addResult(entry.title, "Local · ${entry.category.removePrefix("IPTV: ")}") {
-                            results.visibility = View.GONE
-                            searchBox.clearFocus()
-                            ensurePlayerAttachedToHome()
-                            runCatching {
-                                setPlayerOnlyVisible(true)
-                                play(Uri.parse(entry.uri), contentResolver.getType(Uri.parse(entry.uri)), displayTitle = entry.title)
-                            }.onFailure { Toast.makeText(this@MainActivity, "यह मीडिया नहीं खुल सका", Toast.LENGTH_SHORT).show() }
-                        }
-                    }
                     results.visibility = View.VISIBLE
                     val providers = if (selectedProvider == "All Providers") homeProviderNames else listOf(selectedProvider)
                     if (providers.isEmpty()) {
-                        if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                        results.addView(TextView(this@MainActivity).apply {
                             text = "कोई लोकल परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
                             setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                         })
@@ -3009,7 +3002,7 @@ class MainActivity : AppCompatActivity() {
                                         }
                                         results.addView(resultCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
                                     }
-                                    if (providerResults.isEmpty() && localMatches.isEmpty()) {
+                                    if (providerResults.isEmpty()) {
                                         results.addView(TextView(this@MainActivity).apply {
                                             text = if (failures.isNotEmpty()) "Provider खोज पूरी नहीं हो सकी। Extensions & Providers में provider status जाँचें।" else "कोई संबंधित चैनल या वीडियो नहीं मिला।"
                                             setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -3021,7 +3014,7 @@ class MainActivity : AppCompatActivity() {
                                         })
                                     }
                                 }.onFailure { error ->
-                                    if (localMatches.isEmpty()) results.addView(TextView(this@MainActivity).apply {
+                                    results.addView(TextView(this@MainActivity).apply {
                                         text = "Provider search error: ${error.message ?: error.javaClass.simpleName}"
                                         setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                                     })
@@ -3048,15 +3041,18 @@ class MainActivity : AppCompatActivity() {
         providers: List<String>,
         query: String
     ): Pair<List<ExtensionRuntime.ProviderSearchResult>, List<String>> {
+        val tasks = providers.map { provider ->
+            java.util.concurrent.CompletableFuture.supplyAsync({
+                runCatching { ExtensionRuntime.search(provider, query) }
+                    .onFailure { android.util.Log.w("UltimateHomeSearch", "Search failed for $provider", it) }
+            }, homeSearchExecutor)
+        }
         val results = mutableListOf<ExtensionRuntime.ProviderSearchResult>()
         val failures = mutableListOf<String>()
-        providers.forEach { provider ->
-            try {
-                results.addAll(ExtensionRuntime.search(provider, query))
-            } catch (error: Throwable) {
-                failures.add(provider)
-                android.util.Log.w("UltimateHomeSearch", "Search failed for $provider", error)
-            }
+        tasks.forEachIndexed { index, task ->
+            runCatching { task.join().getOrThrow() }
+                .onSuccess { results.addAll(it) }
+                .onFailure { failures.add(providers[index]) }
         }
         return results to failures
     }
