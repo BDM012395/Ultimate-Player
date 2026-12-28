@@ -417,26 +417,26 @@ object ExtensionRuntime {
     suspend fun getMainPage(providerName: String, page: Int): List<HomePageSection> {
         require(page >= 1) { "Homepage page numbers start at 1." }
         val provider = findProvider(providerName)
-        val mainPageEntries = readProperty(provider, "mainPage") as? Iterable<*>
-            ?: return emptyList()
+        val entries = (readProperty(provider, "mainPage") as? Iterable<*>)?.filterNotNull().orEmpty()
+        if (entries.isEmpty()) return emptyList()
         val method = findSuspendMethod(provider, "getMainPage", 2)
         val requestClass = Class.forName("com.lagradost.cloudstream3.MainPageRequest", true, provider.javaClass.classLoader)
-        val requestConstructor = requestClass.constructors.firstOrNull { it.parameterCount == 3 }
+        val constructor = requestClass.constructors.firstOrNull { it.parameterCount == 3 }
             ?: throw NoSuchMethodException("CloudStream MainPageRequest constructor is unavailable.")
+        val sequential = readProperty(provider, "sequentialMainPage") as? Boolean ?: false
+        val delayMs = (readProperty(provider, "sequentialMainPageDelay") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
 
-        val sections = mutableListOf<HomePageSection>()
-        for (entry in mainPageEntries) {
-            if (entry == null) continue
-            val name = readProperty(entry, "name") as? String ?: continue
-            val data = readProperty(entry, "data") as? String ?: continue
-            if (name.isBlank() || data.isBlank()) continue
+        fun fetch(entry: Any): List<HomePageSection> {
+            val name = readProperty(entry, "name") as? String ?: return emptyList()
+            val data = readProperty(entry, "data") as? String ?: return emptyList()
+            if (name.isBlank() || data.isBlank()) return emptyList()
             val horizontal = readProperty(entry, "horizontalImages") as? Boolean ?: false
-            val request = requestConstructor.newInstance(name, data, horizontal)
-            val response = invokeSuspend(provider, method, arrayOf(page, request)) ?: continue
-            val responseItems = readProperty(response, "items") as? Iterable<*> ?: continue
-            val responseHasNext = readProperty(response, "hasNext") as? Boolean ?: false
-            responseItems.forEach { pageList ->
-                if (pageList == null) return@forEach
+            val request = constructor.newInstance(name, data, horizontal)
+            val response = invokeSuspend(provider, method, arrayOf(page, request)) ?: return emptyList()
+            val responseItems = readProperty(response, "items") as? Iterable<*> ?: return emptyList()
+            val hasNext = readProperty(response, "hasNext") as? Boolean ?: false
+            return responseItems.mapNotNull { pageList ->
+                if (pageList == null) return@mapNotNull null
                 val sectionName = (readProperty(pageList, "name") as? String).orEmpty().ifBlank { name }
                 val sectionHorizontal = readProperty(pageList, "isHorizontalImages") as? Boolean ?: horizontal
                 val items = (readProperty(pageList, "list") as? Iterable<*>)?.mapNotNull { item ->
@@ -445,10 +445,7 @@ object ExtensionRuntime {
                     val url = readProperty(item, "url") as? String ?: return@mapNotNull null
                     if (title.isBlank() || url.isBlank()) return@mapNotNull null
                     HomePageItem(
-                        providerName = providerName,
-                        sectionName = sectionName,
-                        title = title,
-                        url = url,
+                        providerName = providerName, sectionName = sectionName, title = title, url = url,
                         posterUrl = readProperty(item, "posterUrl") as? String,
                         posterHeaders = stringHeaders(readProperty(item, "posterHeaders")),
                         backgroundPosterUrl = readProperty(item, "backgroundPosterUrl") as? String,
@@ -460,10 +457,32 @@ object ExtensionRuntime {
                         horizontalImages = sectionHorizontal
                     )
                 }.orEmpty()
-                sections.add(HomePageSection(providerName, sectionName, items, responseHasNext))
+                HomePageSection(providerName, sectionName, items, hasNext)
             }
         }
-        return sections
+
+        if (sequential) {
+            val sections = mutableListOf<HomePageSection>()
+            entries.forEachIndexed { index, entry ->
+                runCatching { sections.addAll(fetch(entry)) }
+                    .onFailure { android.util.Log.w("ExtensionRuntime", "Homepage category failed for $providerName", it) }
+                if (delayMs > 0 && index < entries.lastIndex) Thread.sleep(delayMs.coerceAtMost(5000L))
+            }
+            return sections
+        }
+
+        // CloudStream providers default to concurrent homepage-category requests.
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(entries.size, 4).coerceAtLeast(1))
+        return try {
+            val futures = entries.map { entry ->
+                pool.submit<List<HomePageSection>> { runCatching { fetch(entry) }
+                    .onFailure { android.util.Log.w("ExtensionRuntime", "Homepage category failed for $providerName", it) }
+                    .getOrDefault(emptyList()) }
+            }
+            futures.flatMap { it.get() }
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     private fun initializeProviderRegistry(context: Context) {
