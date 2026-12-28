@@ -1,7 +1,7 @@
 {
-  "version": "0.8.7",
-  "versionCode": 38,
+  "version": "0.8.8",
+  "versionCode": 39,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.7/Universal-Player.apk",
-  "releaseNotes": "Ultimate Player 0.8.7: fixes horizontal homepage poster rows by honoring the provider MainPageRequest horizontal category flag even when a returned MainPageList carries a default false flag."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.8/Universal-Player.apk",
+  "releaseNotes": "Ultimate Player 0.8.8: selecting a CloudStream provider immediately opens its homepage browse categories without requiring a search term. Search remains optional."
 }
