@@ -3159,12 +3159,116 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(10), 0, dp(8))
             })
         }
-        AlertDialog.Builder(this)
-            .setTitle("Details")
-            .setView(content)
+        AlertDialog.Builder(this).setTitle("Details").setView(content)
             .setPositiveButton("PLAY") { _, _ -> resolveHomeProviderResult(item) }
-            .setNegativeButton("CLOSE", null)
-            .show()
+            .setNeutralButton("IMPORT SERIES") { _, _ -> loadSeriesForCatalogImport(item) }
+            .setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun loadSeriesForCatalogImport(item: ExtensionRuntime.ProviderSearchResult) {
+        Toast.makeText(this, "सीरीज़ के एपिसोड लोड हो रहे हैं…", Toast.LENGTH_SHORT).show()
+        homeSearchExecutor.execute {
+            val result = runCatching { runSuspendBlocking { ExtensionRuntime.loadSeriesEpisodes(item.providerName, item.url) } }
+            runOnUiThread {
+                result.onFailure { error ->
+                    AlertDialog.Builder(this).setTitle("Series import unavailable")
+                        .setMessage(error.message ?: error.javaClass.simpleName).setPositiveButton("OK", null).show()
+                }.onSuccess { episodes ->
+                    if (episodes.isEmpty()) {
+                        AlertDialog.Builder(this).setTitle("No episodes found")
+                            .setMessage("इस provider ने कोई episode सूची नहीं दी।").setPositiveButton("OK", null).show()
+                    } else {
+                        val labels = episodes.map { ep -> "S\${ep.season ?: "?"} · E\${ep.episode ?: "?"} · \${ep.name}" }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle("IMPORT \${episodes.size} EPISODES")
+                            .setMessage("हर episode अलग resolve और encrypt होगा। पूरी सूची जोड़ने के लिए BULK IMPORT चुनें।")
+                            .setItems(labels) { _, index ->
+                                val ep = episodes[index]
+                                AlertDialog.Builder(this).setTitle(ep.name)
+                                    .setMessage("केवल यह episode Cloudflare Series Catalog में जोड़ें?")
+                                    .setNegativeButton("CANCEL", null)
+                                    .setPositiveButton("IMPORT") { _, _ -> importResolvedSeriesEpisodes(item, listOf(ep)) }.show()
+                            }
+                            .setNeutralButton("BULK IMPORT ALL") { _, _ -> importResolvedSeriesEpisodes(item, episodes) }
+                            .setNegativeButton("CLOSE", null).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun importResolvedSeriesEpisodes(series: ExtensionRuntime.ProviderSearchResult, episodes: List<ExtensionRuntime.SeriesEpisode>) {
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) {
+            Toast.makeText(this, "Cloudflare Admin में पहले login करें।", Toast.LENGTH_LONG).show()
+            showCatalogAdmin()
+            return
+        }
+        val progress = AlertDialog.Builder(this).setTitle("BULK SERIES IMPORT")
+            .setMessage("0 / \${episodes.size} episodes processed…").setCancelable(false).create()
+        progress.show()
+        Thread {
+            try {
+                val catalog = adminRequest(endpoint, key, "GET").optJSONObject("catalog")
+                    ?: throw IllegalStateException("Cloudflare catalog unavailable.")
+                val categories = catalog.optJSONArray("categories") ?: throw IllegalStateException("Catalog categories missing.")
+                val group = (0 until categories.length()).mapNotNull { categories.optJSONObject(it) }
+                    .firstOrNull { it.optString("id") == "series" }
+                    ?: throw IllegalStateException("Series category is missing.")
+                val items = group.optJSONArray("items") ?: JSONArray()
+                val existing = (0 until items.length()).mapNotNull { items.optJSONObject(it)?.optString("id") }.toMutableSet()
+                val failures = mutableListOf<String>()
+                var saved = 0
+                episodes.forEachIndexed { index, episode ->
+                    try {
+                        val stream = runSuspendBlocking { ExtensionRuntime.resolveEpisode(series.providerName, episode.data) }.firstOrNull()
+                            ?: throw IllegalStateException("No playable stream")
+                        val configId = java.util.UUID.randomUUID().toString().replace("-", "")
+                        val headers = JSONObject()
+                        stream.headers.forEach { (name, value) -> headers.put(name, value) }
+                        stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
+                        val drm = JSONObject()
+                        stream.drmUuid?.let { drm.put("uuid", it) }
+                        stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
+                        stream.drmKeyRequestParameters.forEach { (name, value) -> drm.put(name, value) }
+                        val mime = when (stream.streamType?.uppercase()) { "M3U8" -> "application/x-mpegURL"; "DASH" -> "application/dash+xml"; else -> "" }
+                        privatePlaybackAdminRequest(endpoint, key, configId,
+                            JSONObject().put("url", stream.url).put("headers", headers).put("drm", drm).put("mimeType", mime))
+                        val season = episode.season ?: 0
+                        val number = episode.episode ?: index + 1
+                        val id = (series.title + "-s" + season + "-e" + number).lowercase()
+                            .replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(100)
+                        if (!existing.add(id)) throw IllegalStateException("Duplicate episode ID")
+                        val entry = JSONObject().put("id", id).put("title", episode.name)
+                            .put("seriesName", series.title).put("season", season).put("episode", number)
+                            .put("playbackConfigId", configId).put("enabled", true)
+                        (episode.posterUrl ?: series.posterUrl)?.takeIf { it.isNotBlank() }?.let { entry.put("posterUrl", it) }
+                        episode.description?.takeIf { it.isNotBlank() }?.let { entry.put("description", it) }
+                        items.put(entry)
+                        saved++
+                    } catch (error: Exception) {
+                        failures.add("S\${episode.season ?: "?"}E\${episode.episode ?: index + 1}: \${error.message ?: error.javaClass.simpleName}")
+                    }
+                    runOnUiThread { progress.setMessage("\$saved / \${episodes.size} episodes processed…") }
+                }
+                group.put("items", items)
+                if (saved > 0) adminRequest(endpoint, key, "PUT", catalog)
+                runOnUiThread {
+                    progress.dismiss()
+                    val report = "Saved: \$saved / \${episodes.size} episodes." +
+                        if (failures.isEmpty()) "\nCatalog publish completed." else "\n\nFailed:\n" + failures.take(12).joinToString("\n")
+                    AlertDialog.Builder(this).setTitle("SERIES IMPORT REPORT").setMessage(report).setPositiveButton("OK", null).show()
+                    if (saved > 0) refreshRemoteMediaCatalog()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    progress.dismiss()
+                    AlertDialog.Builder(this).setTitle("Bulk import failed")
+                        .setMessage(error.message ?: error.javaClass.simpleName).setPositiveButton("OK", null).show()
+                }
+            }
+        }.start()
     }
 
     private fun resolveHomeProviderResult(item: ExtensionRuntime.ProviderSearchResult) {
