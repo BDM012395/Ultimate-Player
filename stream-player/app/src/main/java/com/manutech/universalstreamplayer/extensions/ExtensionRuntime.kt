@@ -312,6 +312,75 @@ object ExtensionRuntime {
         return links.map { it.copy(subtitles = resolvedSubtitles) }
     }
 
+
+    data class HomePageItem(
+        val providerName: String,
+        val sectionName: String,
+        val title: String,
+        val url: String,
+        val posterUrl: String?,
+        val mediaType: String?,
+        val horizontalImages: Boolean
+    )
+
+    data class HomePageSection(
+        val providerName: String,
+        val name: String,
+        val items: List<HomePageItem>,
+        val hasNext: Boolean
+    )
+
+    /**
+     * Calls CloudStream's real MainAPI.getMainPage(page, MainPageRequest)
+     * for every homepage category declared by the provider. Search is deliberately
+     * not used as a fallback: providers without a homepage simply return no sections.
+     */
+    suspend fun getMainPage(providerName: String, page: Int): List<HomePageSection> {
+        require(page >= 1) { "Homepage page numbers start at 1." }
+        val provider = findProvider(providerName)
+        val mainPageEntries = readProperty(provider, "mainPage") as? Iterable<*>
+            ?: return emptyList()
+        val method = findSuspendMethod(provider, "getMainPage", 2)
+        val requestClass = Class.forName("com.lagradost.cloudstream3.MainPageRequest", true, provider.javaClass.classLoader)
+        val requestConstructor = requestClass.constructors.firstOrNull { it.parameterCount == 3 }
+            ?: throw NoSuchMethodException("CloudStream MainPageRequest constructor is unavailable.")
+
+        val sections = mutableListOf<HomePageSection>()
+        for (entry in mainPageEntries) {
+            if (entry == null) continue
+            val name = readProperty(entry, "name") as? String ?: continue
+            val data = readProperty(entry, "data") as? String ?: continue
+            if (name.isBlank() || data.isBlank()) continue
+            val horizontal = readProperty(entry, "horizontalImages") as? Boolean ?: false
+            val request = requestConstructor.newInstance(name, data, horizontal)
+            val response = invokeSuspend(provider, method, arrayOf(page, request)) ?: continue
+            val responseItems = readProperty(response, "items") as? Iterable<*> ?: continue
+            val responseHasNext = readProperty(response, "hasNext") as? Boolean ?: false
+            responseItems.forEach { pageList ->
+                if (pageList == null) return@forEach
+                val sectionName = (readProperty(pageList, "name") as? String).orEmpty().ifBlank { name }
+                val sectionHorizontal = readProperty(pageList, "horizontalImages") as? Boolean ?: horizontal
+                val items = (readProperty(pageList, "list") as? Iterable<*>)?.mapNotNull { item ->
+                    if (item == null) return@mapNotNull null
+                    val title = readProperty(item, "name") as? String ?: return@mapNotNull null
+                    val url = readProperty(item, "url") as? String ?: return@mapNotNull null
+                    if (title.isBlank() || url.isBlank()) return@mapNotNull null
+                    HomePageItem(
+                        providerName = providerName,
+                        sectionName = sectionName,
+                        title = title,
+                        url = url,
+                        posterUrl = readProperty(item, "posterUrl") as? String,
+                        mediaType = readProperty(item, "type")?.toString(),
+                        horizontalImages = sectionHorizontal
+                    )
+                }.orEmpty()
+                sections.add(HomePageSection(providerName, sectionName, items, responseHasNext))
+            }
+        }
+        return sections
+    }
+
     private fun initializeProviderRegistry(context: Context) {
         val holderClass = Class.forName(API_HOLDER, true, context.classLoader)
         val holder = holderClass.getField("INSTANCE").get(null)
