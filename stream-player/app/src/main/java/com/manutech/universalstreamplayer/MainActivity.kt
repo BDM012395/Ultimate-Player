@@ -3700,13 +3700,26 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("Volume").setView(box).setPositiveButton("Done", null).show()
     }
 
+    // Match PiP proportions to the actual stream. A fixed 16:9 ratio letterboxes
+    // portrait videos and makes the visible picture appear unnecessarily small.
+    private fun currentPictureInPictureAspectRatio(): Rational {
+        val size = player?.videoSize
+        val rawRatio = if (size != null && size.width > 0 && size.height > 0) {
+            (size.width * size.pixelWidthHeightRatio.toDouble()) / size.height.toDouble()
+        } else {
+            16.0 / 9.0
+        }
+        val ratio = rawRatio.coerceIn(1.0 / 2.39, 2.39)
+        return Rational((ratio * 1000.0).toInt().coerceAtLeast(1), 1000)
+    }
+
     private fun updatePictureInPictureParams() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !::pv.isInitialized) return
         val exo = player
         val canEnter = exo != null && exo.playWhenReady &&
             (exo.playbackState == Player.STATE_READY || exo.playbackState == Player.STATE_BUFFERING)
         val builder = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
+            .setAspectRatio(currentPictureInPictureAspectRatio())
             .setActions(buildPipActions())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setSeamlessResizeEnabled(true)
@@ -3730,7 +3743,7 @@ class MainActivity : AppCompatActivity() {
             pipRequestInProgress = true
             val entered = enterPictureInPictureMode(
                 PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
+                    .setAspectRatio(currentPictureInPictureAspectRatio())
                     .setActions(buildPipActions())
                     .build()
             )
