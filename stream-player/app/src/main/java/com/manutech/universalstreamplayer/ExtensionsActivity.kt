@@ -22,7 +22,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
 
 class ExtensionsActivity : AppCompatActivity() {
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newFixedThreadPool(6)
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var content: LinearLayout
     private lateinit var repositorySection: LinearLayout
@@ -70,17 +70,17 @@ class ExtensionsActivity : AppCompatActivity() {
 
         repositoryUrls.addAll(getSharedPreferences("extension_repositories", MODE_PRIVATE)
             .getStringSet("urls", emptySet()).orEmpty())
-        if (repositoryUrls.isEmpty()) {
-            repositoryUrls.addAll(
-                listOf(
-                    "https://raw.githubusercontent.com/self-similarity/MegaRepo/builds/repo.json",
-                    "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json",
-                    "https://raw.githubusercontent.com/SaurabhKaperwan/CSX/builds/CS.json",
-                    "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json"
-                )
+        // Keep user-added repositories, but migrate the bundled defaults to
+        // CSX / Megix, CNC and Repo. Mega is intentionally not a default.
+        repositoryUrls.remove("https://raw.githubusercontent.com/self-similarity/MegaRepo/builds/repo.json")
+        repositoryUrls.addAll(
+            listOf(
+                "https://raw.githubusercontent.com/SaurabhKaperwan/CSX/builds/CS.json",
+                "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json",
+                "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json"
             )
-            saveRepositories()
-        }
+        )
+        saveRepositories()
         handleRepositoryDeepLink(intent?.data)
 
         setBusy("Loading installed providers…")
@@ -236,13 +236,23 @@ class ExtensionsActivity : AppCompatActivity() {
         worker.execute {
             val found = mutableListOf<Pair<ExtensionRepositoryClient.Repository, List<ExtensionRepositoryClient.Extension>>>()
             val errors = mutableListOf<String>()
-            repositoryUrls.forEach { url ->
-                try {
-                    val repository = ExtensionRepositoryClient.loadRepository(url)
-                    found.add(repository to ExtensionRepositoryClient.loadExtensions(repository))
-                } catch (error: Throwable) {
-                    errors.add("$url: ${error.message ?: "Could not load"}")
+            // Fetch repositories concurrently. A slow provider startup must not block
+            // repository discovery, and one unreachable repo must not delay the others.
+            val requests = repositoryUrls.toList().map { url ->
+                java.util.concurrent.CompletableFuture.supplyAsync({
+                    runCatching {
+                        val repository = ExtensionRepositoryClient.loadRepository(url)
+                        repository to ExtensionRepositoryClient.loadExtensions(repository)
+                    }
+                }, worker).thenApply { result -> url to result }
+            }
+            requests.forEach { request ->
+                val (url, result) = runCatching { request.get() }.getOrElse {
+                    errors.add("Repository request failed: ${it.message ?: "Unknown error"}")
+                    return@forEach
                 }
+                result.onSuccess { found.add(it) }
+                    .onFailure { errors.add("$url: ${it.message ?: "Could not load"}") }
             }
             mainHandler.post {
                 extensionSection.removeViews(1, (extensionSection.childCount - 1).coerceAtLeast(0))
