@@ -2615,19 +2615,25 @@ class MainActivity : AppCompatActivity() {
         var selectedMode = homeProviderPrefs.getString("home_mode", "Home Feed") ?: "Home Feed"
         var feedPage = 0
         var feedLoading = false
+        var feedGeneration = 0
         var feedHasNext = true
         val feedSeen = mutableSetOf<String>()
 
         fun loadHomeFeed(append: Boolean) {
-            if (feedLoading || !feedHasNext || selectedMode != "Home Feed") return
-            feedLoading = true
-            val requestedPage = if (append) feedPage + 1 else 1
+            if (selectedMode != "Home Feed") return
+            if (append && (feedLoading || !feedHasNext)) return
             if (!append) {
+                feedGeneration++
+                feedLoading = false
                 feed.removeAllViews()
                 feedSeen.clear()
                 feedPage = 0
                 feedHasNext = true
             }
+            if (feedLoading || !feedHasNext) return
+            feedLoading = true
+            val requestGeneration = feedGeneration
+            val requestedPage = if (append) feedPage + 1 else 1
             feed.addView(TextView(this).apply {
                 text = if (requestedPage == 1) "होम कंटेंट लोड हो रहा है…" else "अगला पेज लोड हो रहा है…"
                 setTextColor(0xFFD9C6E8.toInt())
@@ -2644,7 +2650,7 @@ class MainActivity : AppCompatActivity() {
                         }
                 }
                 runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
                     (0 until feed.childCount).map { feed.getChildAt(it) }
                         .filter { it.tag == "home-feed-loading" }.forEach { feed.removeView(it) }
                     feedLoading = false
@@ -2736,7 +2742,7 @@ class MainActivity : AppCompatActivity() {
             if (selectedProvider !in choices) selectedProvider = "All Providers"
             providerSpinner.setSelection(choices.indexOf(selectedProvider).coerceAtLeast(0), false)
             homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
-            if (selectedMode == "Home Feed" && homeProviderNames.isNotEmpty() && feed.childCount == 0) {
+            if (selectedMode == "Home Feed" && homeProviderNames.isNotEmpty()) {
                 loadHomeFeed(false)
             }
         }
