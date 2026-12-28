@@ -129,7 +129,7 @@ class CloudStreamActivity : AppCompatActivity() {
         results.addView(heading)
         val row = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val cards = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        section.items.forEach { item -> cards.addView(itemCard(item, section.horizontalImages), LinearLayout.LayoutParams(dp(132), -2).apply { marginEnd = dp(8) }) }
+        section.items.forEach { item -> cards.addView(itemCard(item, item.horizontalImages), LinearLayout.LayoutParams(dp(132), -2).apply { marginEnd = dp(8) }) }
         row.addView(cards)
         results.addView(row)
     }
