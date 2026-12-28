@@ -1236,7 +1236,12 @@ class MainActivity : AppCompatActivity() {
                             catch (_: Exception) { Toast.makeText(this, "Headers must be valid JSON object.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
                         val drmObject = try { if (drmText.isBlank()) JSONObject() else JSONObject(drmText) }
                             catch (_: Exception) { Toast.makeText(this, "DRM config must be valid JSON object.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
-                        val playback = try {
+                        // Existing published entries keep their stream URL in encrypted KV, not in the public catalog.
+                        // If the owner leaves both playback fields blank while editing, preserve that private package.
+                        // A new item still requires a valid HTTP(S) stream URL or a complete NOVA package.
+                        val existingConfigId = editing?.second?.optString("playbackConfigId").orEmpty().trim()
+                        val replacePlayback = rawPackage.isNotBlank() || urlText.isNotBlank() || existingConfigId.isBlank()
+                        val playback = if (!replacePlayback) null else try {
                             val packageObject = if (rawPackage.startsWith("NOVA_PLAYBACK_V1:")) JSONObject(rawPackage.removePrefix("NOVA_PLAYBACK_V1:"))
                             else JSONObject().put("url", urlText).put("headers", headersObject).put("drm", drmObject)
                                 .put("mimeType", mimeType.text.toString().trim())
@@ -1248,10 +1253,10 @@ class MainActivity : AppCompatActivity() {
                             Toast.makeText(this, e.message ?: "Invalid playback package.", Toast.LENGTH_LONG).show()
                             return@setOnClickListener
                         }
-                        val privateUrl = playback.optString("url").ifBlank { playback.optString("streamUrl") }
+                        val privateUrl = playback?.optString("url").orEmpty().ifBlank { playback?.optString("streamUrl").orEmpty() }
                         val parsed = Uri.parse(privateUrl)
-                        if (name.isBlank() || parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()) {
-                            Toast.makeText(this, "Title and valid HTTP(S) URL are required.", Toast.LENGTH_LONG).show()
+                        if (name.isBlank() || (playback != null && (parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()))) {
+                            Toast.makeText(this, "Title is required. A new or changed playback URL must be valid HTTP(S).", Toast.LENGTH_LONG).show()
                             return@setOnClickListener
                         }
                         val targetId = arrayOf("movies", "videos", "series")[category.selectedItemPosition]
@@ -1267,7 +1272,7 @@ class MainActivity : AppCompatActivity() {
                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "SAVING…"
                         Thread {
                             try {
-                                privatePlaybackAdminRequest(endpoint, key, configId, playback)
+                                if (playback != null) privatePlaybackAdminRequest(endpoint, key, configId, playback)
                                 runOnUiThread {
                                     saved.put("title", name).put("playbackConfigId", configId).put("enabled", true)
                                     saved.remove("streamUrl"); saved.remove("url"); saved.remove("uri")
