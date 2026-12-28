@@ -70,12 +70,12 @@ class ExtensionsActivity : AppCompatActivity() {
 
         repositoryUrls.addAll(getSharedPreferences("extension_repositories", MODE_PRIVATE)
             .getStringSet("urls", emptySet()).orEmpty())
-        // Keep user-added repositories, but migrate the old bundled defaults to the
-        // three requested sources: Mega, CNC and Repo (no legacy CSX entry).
-        repositoryUrls.remove("https://raw.githubusercontent.com/SaurabhKaperwan/CSX/builds/CS.json")
+        // Keep user-added repositories, but migrate the bundled defaults to
+        // CSX / Megix, CNC and Repo. Mega is intentionally not a default.
+        repositoryUrls.remove("https://raw.githubusercontent.com/self-similarity/MegaRepo/builds/repo.json")
         repositoryUrls.addAll(
             listOf(
-                "https://raw.githubusercontent.com/self-similarity/MegaRepo/builds/repo.json",
+                "https://raw.githubusercontent.com/SaurabhKaperwan/CSX/builds/CS.json",
                 "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json",
                 "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json"
             )
