@@ -273,7 +273,8 @@ class MainActivity : AppCompatActivity() {
         }
         loadLocalLibrary()
         loadCachedMediaCatalog()
-        refreshRemoteMediaCatalog()
+        renderOttHomeFeed()
+        refreshRemoteMediaCatalog { renderOttHomeFeed() }
         // Stream health is checked centrally against online source playlists, never against phone library entries.
         // Stop any older periodic refresh previously scheduled by an installed version.
         androidx.work.WorkManager.getInstance(applicationContext).apply {
@@ -2600,6 +2601,149 @@ class MainActivity : AppCompatActivity() {
 
         iptvScreenContainer = screen
         originalParent.addView(screen, android.view.ViewGroup.LayoutParams(-1, -1))
+    }
+
+    /**
+     * Builds the OTT-style discovery area from the real online media catalog.
+     * Empty catalog sections stay empty; no sample titles or fake posters are inserted.
+     */
+    private fun renderOttHomeFeed() {
+        val container = findViewById<LinearLayout?>(R.id.home_feed_container) ?: return
+        if (isFinishing || isDestroyed) return
+        container.removeAllViews()
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+        val entries = remoteMediaEntries.toList()
+        if (entries.isEmpty()) {
+            container.addView(TextView(this).apply {
+                text = "DISCOVER\nआपका OTT Home तैयार है। ऑनलाइन कैटलॉग में कंटेंट उपलब्ध होने पर यहाँ Movies, Series और Live Sports दिखाई देंगे।"
+                setTextColor(0xFFD9C6E8.toInt())
+                textSize = 13f
+                setPadding(dp(14), dp(18), dp(14), dp(18))
+                setBackgroundColor(0xFF1B1423.toInt())
+            })
+            return
+        }
+
+        val heroEntry = entries.firstOrNull { it.posterUrl.isNotBlank() } ?: entries.first()
+        val hero = android.widget.FrameLayout(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF45215B.toInt(), 0xFF171321.toInt())
+            ).apply { cornerRadius = dp(18).toFloat() }
+            clipToOutline = true
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showRemoteMediaDetails(heroEntry) }
+        }
+        val heroPoster = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = 0.48f
+            contentDescription = heroEntry.title
+        }
+        hero.addView(heroPoster, android.widget.FrameLayout.LayoutParams(-1, -1))
+        if (heroEntry.posterUrl.isNotBlank()) loadHomePoster(heroEntry.posterUrl, heroPoster)
+        hero.addView(View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x16000000, 0xE8000000.toInt())
+            )
+        }, android.widget.FrameLayout.LayoutParams(-1, -1))
+        val heroText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.BOTTOM
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+        }
+        heroText.addView(TextView(this).apply {
+            text = "FEATURED  •  ${heroEntry.category.uppercase()}"
+            setTextColor(0xFFFFD27A.toInt()); textSize = 10f; setTypeface(null, android.graphics.Typeface.BOLD)
+        })
+        heroText.addView(TextView(this).apply {
+            text = heroEntry.title
+            setTextColor(0xFFFFFFFF.toInt()); textSize = 23f; setTypeface(null, android.graphics.Typeface.BOLD)
+            maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        heroText.addView(TextView(this).apply {
+            text = heroEntry.description.ifBlank { "अभी देखें" }
+            setTextColor(0xFFE9DDED.toInt()); textSize = 12f; maxLines = 2
+        })
+        heroText.addView(TextView(this).apply {
+            text = "▶   PLAY NOW"
+            setTextColor(0xFF171321.toInt()); textSize = 12f; setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFFFFD27A.toInt()); cornerRadius = dp(22).toFloat()
+            }
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+        hero.addView(heroText, android.widget.FrameLayout.LayoutParams(-1, -1))
+        container.addView(hero, LinearLayout.LayoutParams(-1, dp(218)).apply {
+            topMargin = dp(8); bottomMargin = dp(18)
+        })
+
+        val groups = listOf("Movies", "Series", "Live TV & Sports")
+        groups.forEach { category ->
+            val items = entries.filter { it.category.equals(category, true) }.distinctBy { it.id }.take(12)
+            if (items.isEmpty()) return@forEach
+            container.addView(TextView(this).apply {
+                text = when (category) {
+                    "Movies" -> "MOVIES  •  आपके लिए"
+                    "Series" -> "SERIES  •  BINGE WATCH"
+                    else -> "LIVE TV & SPORTS"
+                }
+                setTextColor(0xFFFFFFFF.toInt()); textSize = 16f; setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(dp(2), dp(8), dp(2), dp(8))
+            })
+            val horizontal = android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                clipToPadding = false
+                setPadding(0, 0, dp(8), dp(8))
+            }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            items.forEach { entry ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(5), dp(5), dp(5), dp(7))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(0xFF211A2A.toInt()); cornerRadius = dp(12).toFloat()
+                    }
+                    isClickable = true; isFocusable = true
+                    setOnClickListener { showRemoteMediaDetails(entry) }
+                }
+                val poster = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    contentDescription = entry.title
+                    setBackgroundColor(0xFF493252.toInt())
+                }
+                card.addView(poster, LinearLayout.LayoutParams(dp(116), dp(142)))
+                if (entry.posterUrl.isNotBlank()) loadHomePoster(entry.posterUrl, poster)
+                card.addView(TextView(this).apply {
+                    text = entry.title; setTextColor(0xFFFFFFFF.toInt()); textSize = 12f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(dp(2), dp(7), dp(2), 0)
+                }, LinearLayout.LayoutParams(dp(116), -2))
+                row.addView(card, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(9) })
+            }
+            horizontal.addView(row)
+            container.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    private fun loadHomePoster(url: String, target: ImageView) {
+        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return
+        target.tag = url
+        iptvLogoExecutor.execute {
+            val bitmap = runCatching {
+                val connection = java.net.URL(url).openConnection().apply {
+                    connectTimeout = 7000
+                    readTimeout = 9000
+                }
+                connection.getInputStream().use { android.graphics.BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (bitmap != null) runOnUiThread {
+                if (!isFinishing && !isDestroyed && target.tag == url) target.setImageBitmap(bitmap)
+            }
+        }
     }
 
     private fun installHomeSearch() {
