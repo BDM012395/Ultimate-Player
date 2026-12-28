@@ -1,7 +1,7 @@
 {
-  "version": "0.8.4",
-  "versionCode": 35,
+  "version": "0.8.5",
+  "versionCode": 36,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.4/Universal-Player.apk",
-  "releaseNotes": "Ultimate Player 0.8.4: progressive CloudStream homepage loading, provider-specific category rows, corrected horizontal/vertical category layouts, Extensions loading fixes, and full-screen MORE category grids."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.5/Universal-Player.apk",
+  "releaseNotes": "Ultimate Player 0.8.5: bounded installed-provider startup so a stuck third-party extension cannot leave Providers and Home loading indefinitely; provider-specific failures are logged and other installed providers continue loading."
 }
