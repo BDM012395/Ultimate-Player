@@ -16,6 +16,11 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
 import org.json.JSONObject
 
@@ -426,7 +431,7 @@ object ExtensionRuntime {
         val sequential = readProperty(provider, "sequentialMainPage") as? Boolean ?: false
         val delayMs = (readProperty(provider, "sequentialMainPageDelay") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
 
-        fun fetch(entry: Any): List<HomePageSection> {
+        suspend fun fetch(entry: Any): List<HomePageSection> {
             val name = readProperty(entry, "name") as? String ?: return emptyList()
             val data = readProperty(entry, "data") as? String ?: return emptyList()
             if (name.isBlank() || data.isBlank()) return emptyList()
@@ -475,7 +480,7 @@ object ExtensionRuntime {
         val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(entries.size, 4).coerceAtLeast(1))
         return try {
             val futures = entries.map { entry ->
-                pool.submit<List<HomePageSection>> { runCatching { fetch(entry) }
+                pool.submit<List<HomePageSection>> { runCatching { runSuspendBlocking { fetch(entry) } }
                     .onFailure { android.util.Log.w("ExtensionRuntime", "Homepage category failed for $providerName", it) }
                     .getOrDefault(emptyList()) }
             }
@@ -483,6 +488,20 @@ object ExtensionRuntime {
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    private fun <T> runSuspendBlocking(block: suspend () -> T): T {
+        val latch = CountDownLatch(1)
+        val result = AtomicReference<Result<T>>()
+        block.startCoroutine(object : Continuation<T> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(value: Result<T>) {
+                result.set(value)
+                latch.countDown()
+            }
+        })
+        if (!latch.await(25, TimeUnit.SECONDS)) throw java.util.concurrent.TimeoutException("Provider homepage category timed out.")
+        return result.get().getOrThrow()
     }
 
     private fun initializeProviderRegistry(context: Context) {
