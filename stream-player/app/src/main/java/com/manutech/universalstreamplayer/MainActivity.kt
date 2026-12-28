@@ -2693,7 +2693,7 @@ class MainActivity : AppCompatActivity() {
                                 failures.add(provider)
                                 android.util.Log.w("UltimateHomeFeed", "getMainPage failed for $provider page $requestedPage", it)
                             }
-                    }, homeFeedExecutor)
+                    })
                 }
                 java.util.concurrent.CompletableFuture.allOf(*tasks.toTypedArray()).join()
                 val orderedOutcomes = providers.mapNotNull { provider -> outcomes[provider]?.let { provider to it } }
