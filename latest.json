@@ -1,7 +1,7 @@
 {
-  "version": "0.8.3",
-  "versionCode": 34,
+  "version": "0.8.4",
+  "versionCode": 35,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.3/Universal-Player.apk",
-  "releaseNotes": "Ultimate Player 0.8.3: progressive CloudStream homepage loading, provider-specific category rows, horizontal/vertical category layouts, and full-screen MORE category grids. Requires real-device verification."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.4/Universal-Player.apk",
+  "releaseNotes": "Ultimate Player 0.8.4: progressive CloudStream homepage loading, provider-specific category rows, corrected horizontal/vertical category layouts, Extensions loading fixes, and full-screen MORE category grids."
 }
