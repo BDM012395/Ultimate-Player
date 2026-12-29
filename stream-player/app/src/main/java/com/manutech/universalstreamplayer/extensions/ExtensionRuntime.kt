@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.FutureTask
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 
 /**
  * Loads verified CloudStream-compatible .cs3 extensions into Ultimate Player's
