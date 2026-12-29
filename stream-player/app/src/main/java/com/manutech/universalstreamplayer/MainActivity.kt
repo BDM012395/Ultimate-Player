@@ -2855,99 +2855,67 @@ class MainActivity : AppCompatActivity() {
                                     setOnClickListener { openCategory(provider, section.name, categoryItems[categoryKey]?.toList().orEmpty()) }
                                 })
                                 sectionBlock.addView(sectionHeader)
-                                if (visibleItems.first().horizontalImages) {
-                                    val horizontalScroll = android.widget.HorizontalScrollView(this).apply {
-                                        isHorizontalScrollBarEnabled = false
-                                        clipToPadding = false
-                                    }
-                                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                                    visibleItems.forEach { item ->
-                                        cardCount.incrementAndGet()
-                                        val tile = LinearLayout(this).apply {
-                                            orientation = LinearLayout.VERTICAL
-                                            setPadding(dp(5), dp(5), dp(5), dp(5))
-                                            setBackgroundColor(0xFF1C2634.toInt())
-                                            isClickable = true
-                                            isFocusable = true
-                                        }
-                                        val poster = ImageView(this).apply {
-                                            scaleType = ImageView.ScaleType.CENTER_CROP
-                                            setBackgroundColor(0xFF303846.toInt())
-                                        }
-                                        // Match the reference streaming-app poster rail:
-                                        // portrait artwork with title beneath, horizontally swipeable.
-                                        tile.addView(poster, LinearLayout.LayoutParams(dp(116), dp(166)))
-                                        tile.addView(TextView(this).apply {
-                                            text = item.title
-                                            textSize = 12f
-                                            maxLines = 2
-                                            ellipsize = android.text.TextUtils.TruncateAt.END
-                                            setTextColor(0xFFFFFFFF.toInt())
-                                            setPadding(dp(2), dp(6), dp(2), 0)
-                                        }, LinearLayout.LayoutParams(dp(116), -2))
-                                        val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
-                                        if (!imageUrl.isNullOrBlank()) {
-                                            val requestHeaders = Headers.Builder().apply { item.posterHeaders.forEach { (key, value) -> add(key, value) } }.build()
-                                            poster.load(imageUrl) {
-                                                headers(requestHeaders); crossfade(true)
-                                                memoryCachePolicy(CachePolicy.ENABLED); diskCachePolicy(CachePolicy.ENABLED)
-                                                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
-                                                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
-                                            }
-                                        }
-                                        tile.setOnClickListener {
-                                            showHomeItemDetails(ExtensionRuntime.ProviderSearchResult(
-                                                item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
-                                                item.posterHeaders, item.backgroundPosterUrl, item.logoUrl, item.year, item.quality, item.plot
-                                            ))
-                                        }
-                                        row.addView(tile, LinearLayout.LayoutParams(dp(124), -2).apply { rightMargin = dp(6) })
-                                    }
-                                    horizontalScroll.addView(row)
-                                    sectionBlock.addView(horizontalScroll)
-                                } else {
-                                    visibleItems.forEach { item ->
-                                        cardCount.incrementAndGet()
-                                        val card = LinearLayout(this).apply {
-                                            orientation = LinearLayout.HORIZONTAL
-                                            gravity = android.view.Gravity.CENTER_VERTICAL
-                                            setPadding(dp(8), dp(8), dp(10), dp(8))
-                                            setBackgroundColor(0xFF1C2634.toInt())
-                                            isClickable = true
-                                            isFocusable = true
-                                        }
-                                        val poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF303846.toInt()) }
-                                        card.addView(poster, LinearLayout.LayoutParams(dp(104), dp(146)))
-                                        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(2), dp(2), dp(2)) }
-                                        details.addView(TextView(this).apply {
-                                            text = item.title; textSize = 15f; maxLines = 2
-                                            ellipsize = android.text.TextUtils.TruncateAt.END
-                                            setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt())
-                                        })
-                                        details.addView(TextView(this).apply {
-                                            text = listOfNotNull(item.providerName, item.mediaType, item.year, item.quality).joinToString(" · ")
-                                            textSize = 11f; setTextColor(0xFFD9C6E8.toInt()); setPadding(0, dp(5), 0, 0)
-                                        })
-                                        card.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-                                        val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
-                                        if (!imageUrl.isNullOrBlank()) {
-                                            val requestHeaders = Headers.Builder().apply { item.posterHeaders.forEach { (key, value) -> add(key, value) } }.build()
-                                            poster.load(imageUrl) {
-                                                headers(requestHeaders); crossfade(true)
-                                                memoryCachePolicy(CachePolicy.ENABLED); diskCachePolicy(CachePolicy.ENABLED)
-                                                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
-                                                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
-                                            }
-                                        }
-                                        card.setOnClickListener {
-                                            showHomeItemDetails(ExtensionRuntime.ProviderSearchResult(
-                                                item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
-                                                item.posterHeaders, item.backgroundPosterUrl, item.logoUrl, item.year, item.quality, item.plot
-                                            ))
-                                        }
-                                        sectionBlock.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-                                    }
+                                // Every homepage category is a vertical section; its titles are always
+                                // rendered in a horizontally swipeable rail, independent of provider flags.
+                                val horizontalScroll = android.widget.HorizontalScrollView(this).apply {
+                                    isHorizontalScrollBarEnabled = false
+                                    clipToPadding = false
+                                    setPadding(dp(2), 0, dp(2), 0)
                                 }
+                                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                                visibleItems.forEach { item ->
+                                    cardCount.incrementAndGet()
+                                    val wideArtwork = item.horizontalImages
+                                    val tileWidth = if (wideArtwork) dp(184) else dp(124)
+                                    val posterHeight = if (wideArtwork) dp(104) else dp(166)
+                                    val tile = LinearLayout(this).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        setPadding(dp(5), dp(5), dp(5), dp(5))
+                                        setBackgroundColor(0xFF1C2634.toInt())
+                                        isClickable = true
+                                        isFocusable = true
+                                    }
+                                    val poster = ImageView(this).apply {
+                                        scaleType = ImageView.ScaleType.CENTER_CROP
+                                        setBackgroundColor(0xFF303846.toInt())
+                                    }
+                                    tile.addView(poster, LinearLayout.LayoutParams(tileWidth - dp(10), posterHeight))
+                                    tile.addView(TextView(this).apply {
+                                        text = item.title
+                                        textSize = 12f
+                                        maxLines = 2
+                                        ellipsize = android.text.TextUtils.TruncateAt.END
+                                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                        setTextColor(0xFFFFFFFF.toInt())
+                                        setPadding(dp(2), dp(6), dp(2), dp(2))
+                                    }, LinearLayout.LayoutParams(tileWidth - dp(10), -2))
+                                    val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                                    if (!imageUrl.isNullOrBlank()) {
+                                        val requestHeaders = Headers.Builder().apply {
+                                            item.posterHeaders.forEach { (key, value) -> add(key, value) }
+                                        }.build()
+                                        poster.load(imageUrl) {
+                                            headers(requestHeaders)
+                                            crossfade(true)
+                                            memoryCachePolicy(CachePolicy.ENABLED)
+                                            diskCachePolicy(CachePolicy.ENABLED)
+                                            placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                            error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                        }
+                                    }
+                                    tile.setOnClickListener {
+                                        showHomeItemDetails(ExtensionRuntime.ProviderSearchResult(
+                                            item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
+                                            item.posterHeaders, item.backgroundPosterUrl, item.logoUrl,
+                                            item.year, item.quality, item.plot
+                                        ))
+                                    }
+                                    row.addView(tile, LinearLayout.LayoutParams(tileWidth, -2).apply {
+                                        rightMargin = dp(7)
+                                    })
+                                }
+                                horizontalScroll.addView(row)
+                                sectionBlock.addView(horizontalScroll)
                                 feed.addView(sectionBlock, LinearLayout.LayoutParams(-1, -2))
                             }
                         }
