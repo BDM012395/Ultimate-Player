@@ -2653,10 +2653,13 @@ class MainActivity : AppCompatActivity() {
         var pending: Runnable? = null
         var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
         // Search remains available independently; provider choice controls homepage loading.
-        var feedPage = 0
         var feedLoading = false
         var feedGeneration = 0
         var feedHasNext = true
+        // Pagination cursors are provider-specific: one provider reaching its final page
+        // must not stop other providers, and a provider must not be advanced on failure.
+        val providerNextPage = mutableMapOf<String, Int>()
+        val providerHasNext = mutableMapOf<String, Boolean>()
         val feedSeen = mutableSetOf<String>()
         val categoryItems = linkedMapOf<String, MutableList<ExtensionRuntime.HomePageItem>>()
 
@@ -2756,15 +2759,15 @@ class MainActivity : AppCompatActivity() {
                 feed.removeAllViews()
                 feedSeen.clear()
                 categoryItems.clear()
-                feedPage = 0
+                providerNextPage.clear()
+                providerHasNext.clear()
                 feedHasNext = true
             }
             if (feedLoading || !feedHasNext) return
             feedLoading = true
             val requestGeneration = feedGeneration
-            val requestedPage = if (append) feedPage + 1 else 1
             val loading = TextView(this).apply {
-                text = if (requestedPage == 1) "होम कंटेंट लोड हो रहा है…" else "अगला पेज लोड हो रहा है…"
+                text = if (!append) "होम कंटेंट लोड हो रहा है…" else "अगला पेज लोड हो रहा है…"
                 setTextColor(0xFFD9C6E8.toInt())
                 setPadding(dp(12), dp(12), dp(12), dp(12))
                 tag = "home-feed-loading"
@@ -2776,9 +2779,18 @@ class MainActivity : AppCompatActivity() {
                 loading.text = "कोई CloudStream Provider उपलब्ध नहीं है।"
                 return
             }
-            val remaining = java.util.concurrent.atomic.AtomicInteger(providers.size)
+            val pageRequests = providers.mapNotNull { provider ->
+                val page = providerNextPage[provider] ?: 1
+                if (append && providerHasNext[provider] != true) null else provider to page
+            }
+            if (pageRequests.isEmpty()) {
+                feedLoading = false
+                feedHasNext = false
+                feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
+                return
+            }
+            val remaining = java.util.concurrent.atomic.AtomicInteger(pageRequests.size)
             val cardCount = java.util.concurrent.atomic.AtomicInteger(0)
-            val hasNext = java.util.concurrent.atomic.AtomicBoolean(false)
             val anySuccess = java.util.concurrent.atomic.AtomicBoolean(false)
 
             fun finishProvider() {
@@ -2786,10 +2798,9 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
                     feedLoading = false
-                    feedPage = requestedPage
-                    feedHasNext = hasNext.get()
+                    feedHasNext = providers.any { providerHasNext[it] == true }
                     feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
-                    if (cardCount.get() == 0 && requestedPage == 1) {
+                    if (cardCount.get() == 0 && !append) {
                         feed.addView(TextView(this).apply {
                             text = if (anySuccess.get()) "चुने हुए Providers ने Homepage Content नहीं दिया।"
                                    else "Provider Home Feed लोड नहीं हो पाया। Provider और Internet connection जाँचें।"
@@ -2806,16 +2817,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            providers.forEach { provider ->
+            pageRequests.forEach { (provider, requestedPage) ->
+                val providerHasMore = java.util.concurrent.atomic.AtomicBoolean(false)
+                var providerPageCompleted = false
+                var providerTask: java.util.concurrent.FutureTask<Boolean>? = null
                 homeFeedExecutor.execute {
                     try {
                         // Bound the entire provider homepage call, including registry lookup,
                         // category reflection and provider callbacks. A provider that ignores
                         // coroutine cancellation must not keep the Home feed spinner forever.
-                        val providerTask = java.util.concurrent.FutureTask<Boolean> {
+                        providerTask = java.util.concurrent.FutureTask<Boolean> {
                             ExtensionRuntime.getMainPageProgressive(provider, requestedPage) { section ->
                             anySuccess.set(true)
-                            if (section.hasNext) hasNext.set(true)
+                            if (section.hasNext) providerHasMore.set(true)
                             runOnUiThread {
                                 if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
                                 val visibleItems = section.items.filter { item ->
@@ -2920,11 +2934,21 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         }
-                        Thread(providerTask, "home-feed-provider-" + provider).apply { isDaemon = true }.start()
-                        providerTask.get(ExtensionRuntime.homepageTimeoutMs(provider) + 5_000L, TimeUnit.MILLISECONDS)
+                        val task = requireNotNull(providerTask)
+                        Thread(task, "home-feed-provider-" + provider).apply { isDaemon = true }.start()
+                        task.get(ExtensionRuntime.homepageTimeoutMs(provider) + 5_000L, TimeUnit.MILLISECONDS)
+                        providerPageCompleted = true
                     } catch (error: Throwable) {
+                        providerTask?.cancel(true)
                         android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
                     } finally {
+                        if (providerPageCompleted) {
+                            synchronized(providerNextPage) {
+                                providerHasNext[provider] = providerHasMore.get()
+                                if (providerHasMore.get()) providerNextPage[provider] = requestedPage + 1
+                                else providerNextPage.remove(provider)
+                            }
+                        }
                         finishProvider()
                     }
                 }
@@ -3001,7 +3025,8 @@ class MainActivity : AppCompatActivity() {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 selectedProvider = (parent?.getItemAtPosition(position) as? ExtensionRuntime.ProviderInfo)?.name ?: "All Providers"
                 homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
-                feedPage = 0
+                providerNextPage.clear()
+                providerHasNext.clear()
                 feedHasNext = true
                 applyHomeMode()
                 // Provider selection is a browse action: immediately show that provider's

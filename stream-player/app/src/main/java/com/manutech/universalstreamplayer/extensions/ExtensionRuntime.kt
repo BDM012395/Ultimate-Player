@@ -15,7 +15,7 @@ import java.util.zip.ZipFile
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.FutureTask
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
@@ -73,6 +73,10 @@ object ExtensionRuntime {
     )
 
     private val loaded = ConcurrentHashMap<String, LoadedExtension>()
+    private data class CachedLoad(val savedAtMs: Long, val response: Any)
+    private val loadResponseCache = ConcurrentHashMap<String, CachedLoad>()
+    private const val LOAD_CACHE_TTL_MS = 10 * 60 * 1000L
+    private const val LOAD_CACHE_MAX_SIZE = 20
     private const val BASE_PLUGIN = "com.lagradost.cloudstream3.plugins.BasePlugin"
     private const val API_HOLDER = "com.lagradost.cloudstream3.APIHolder"
 
@@ -248,7 +252,9 @@ object ExtensionRuntime {
         // Use the paginated API entry point: its upstream default delegates to
         // search(query), while providers may override only search(query, page).
         val method = findSuspendMethod(provider, "search", 2)
-        val response = invokeSuspend(provider, method, arrayOf(query, 1))
+        val response = kotlinx.coroutines.withTimeout(providerTimeoutMs(provider, "searchTimeoutMs")) {
+            invokeSuspend(provider, method, arrayOf(query, 1))
+        }
         val result = (readProperty(response ?: return emptyList(), "items") as? Iterable<*>)
             ?: (response as? Iterable<*>)
             ?: return emptyList()
@@ -283,9 +289,7 @@ object ExtensionRuntime {
 
     suspend fun loadSeriesEpisodes(providerName: String, mediaUrl: String): List<SeriesEpisode> {
         val provider = findProvider(providerName)
-        val loadMethod = findSuspendMethod(provider, "load", 1)
-        val response = invokeSuspend(provider, loadMethod, arrayOf(mediaUrl))
-            ?: throw IllegalStateException("Provider could not load this title.")
+        val response = loadProviderResponse(provider, mediaUrl)
         val rawEpisodes = readProperty(response, "episodes") as? Iterable<*>
             ?: throw IllegalStateException("This provider result does not expose a series episode list.")
         return rawEpisodes.mapNotNull { raw ->
@@ -306,9 +310,7 @@ object ExtensionRuntime {
 
     suspend fun resolve(providerName: String, mediaUrl: String): List<ResolvedStream> {
         val provider = findProvider(providerName)
-        val loadMethod = findSuspendMethod(provider, "load", 1)
-        val loadResponse = invokeSuspend(provider, loadMethod, arrayOf(mediaUrl))
-            ?: throw IllegalStateException("Provider could not load this title.")
+        val loadResponse = loadProviderResponse(provider, mediaUrl)
         val dataUrl = readProperty(loadResponse, "dataUrl") as? String
             ?: throw IllegalStateException("Provider returned no playback data.")
         return resolveDataUrl(providerName, dataUrl)
@@ -376,7 +378,10 @@ object ExtensionRuntime {
             Unit
         }
         val method = findSuspendMethod(provider, "loadLinks", 4)
-        invokeSuspend(provider, method, arrayOf(dataUrl, false, subtitleCallback, linkCallback))
+        if (isInvalidProviderData(dataUrl)) return emptyList()
+        kotlinx.coroutines.withTimeout(providerTimeoutMs(provider, "loadLinksTimeoutMs")) {
+            invokeSuspend(provider, method, arrayOf(dataUrl, false, subtitleCallback, linkCallback))
+        }
         val resolvedSubtitles = subtitles.toList()
         return links.map { it.copy(subtitles = resolvedSubtitles) }
     }
@@ -425,6 +430,75 @@ object ExtensionRuntime {
             if (key is String && item is String) key to item else null
         }?.toMap() ?: emptyMap()
 
+    private fun providerTimeoutMs(provider: Any, property: String): Long {
+        val requested = (readProperty(provider, property) as? Number)?.toLong()
+        return (requested ?: 120_000L).coerceIn(5_000L, 480_000L)
+    }
+
+    private fun fixProviderUrl(provider: Any, url: String): String {
+        if (url.startsWith("http", true) || url.startsWith("{\"") || url.startsWith("[")) return url
+        if (url.isEmpty()) return url
+        if (url.startsWith("//")) return "https:$url"
+        val mainUrl = (readProperty(provider, "mainUrl") as? String).orEmpty().trimEnd('/')
+        return if (url.startsWith('/')) mainUrl + url else "$mainUrl/$url"
+    }
+
+    private suspend fun loadProviderResponse(provider: Any, rawUrl: String): Any {
+        require(!isInvalidProviderData(rawUrl)) { "Invalid provider URL." }
+        val fixedUrl = fixProviderUrl(provider, rawUrl)
+        val cacheKey = (readProperty(provider, "name") as? String).orEmpty() + "|" + fixedUrl
+        val now = System.currentTimeMillis()
+        loadResponseCache[cacheKey]?.let { cached ->
+            if (now - cached.savedAtMs < LOAD_CACHE_TTL_MS) return cached.response
+            loadResponseCache.remove(cacheKey, cached)
+        }
+        val method = findSuspendMethod(provider, "load", 1)
+        val response = kotlinx.coroutines.withTimeout(providerTimeoutMs(provider, "loadTimeoutMs")) {
+            invokeSuspend(provider, method, arrayOf(fixedUrl))
+        } ?: throw IllegalStateException("Provider could not load this title.")
+        if (loadResponseCache.size >= LOAD_CACHE_MAX_SIZE) {
+            loadResponseCache.entries.minByOrNull { it.value.savedAtMs }?.let { loadResponseCache.remove(it.key, it.value) }
+        }
+        loadResponseCache[cacheKey] = CachedLoad(now, response)
+        return response
+    }
+
+    private suspend fun waitForHomeDelay(provider: Any) {
+        val delayMs = (readProperty(provider, "sequentialMainPageScrollDelay") as? Number)?.toLong()
+            ?.coerceAtLeast(0L) ?: 0L
+        val lastRequest = (readProperty(provider, "lastHomepageRequest") as? Number)?.toLong() ?: 0L
+        val remaining = delayMs + lastRequest - System.currentTimeMillis()
+        if (remaining > 0L) kotlinx.coroutines.delay(remaining)
+    }
+
+    suspend fun quickSearch(providerName: String, query: String): List<ProviderSearchResult> {
+        if (query.isBlank()) return emptyList()
+        val provider = findProvider(providerName)
+        if (readProperty(provider, "hasQuickSearch") != true) return emptyList()
+        val method = findSuspendMethod(provider, "quickSearch", 1)
+        val response = kotlinx.coroutines.withTimeout(providerTimeoutMs(provider, "quickSearchTimeoutMs")) {
+            invokeSuspend(provider, method, arrayOf(query))
+        } as? Iterable<*> ?: return emptyList()
+        return response.mapNotNull { item ->
+            if (item == null) return@mapNotNull null
+            val title = readProperty(item, "name") as? String ?: return@mapNotNull null
+            val url = readProperty(item, "url") as? String ?: return@mapNotNull null
+            ProviderSearchResult(
+                providerName, title, url, readProperty(item, "posterUrl") as? String,
+                readProperty(item, "type")?.toString(),
+                posterHeaders = stringHeaders(readProperty(item, "posterHeaders")),
+                backgroundPosterUrl = readProperty(item, "backgroundPosterUrl") as? String,
+                logoUrl = readProperty(item, "logoUrl") as? String,
+                year = readProperty(item, "year")?.toString(),
+                quality = readProperty(item, "quality")?.toString(),
+                plot = readProperty(item, "plot") as? String
+            )
+        }
+    }
+
+    private fun isInvalidProviderData(data: String): Boolean =
+        data.isEmpty() || data == "[]" || data == "about:blank"
+
     /**
      * Match CloudStream's homepage timeout contract: 120s default, provider override,
      * bounded to 5s..8m.
@@ -454,6 +528,11 @@ object ExtensionRuntime {
     ): Boolean = kotlinx.coroutines.runBlocking {
         require(page >= 1) { "Homepage page numbers start at 1." }
         val provider = findProvider(providerName)
+        waitForHomeDelay(provider)
+        runCatching {
+            provider.javaClass.methods.firstOrNull { it.name == "setLastHomepageRequest" && it.parameterCount == 1 }
+                ?.invoke(provider, System.currentTimeMillis())
+        }
         val entries = (readProperty(provider, "mainPage") as? Iterable<*>)?.filterNotNull().orEmpty()
         if (entries.isEmpty()) return@runBlocking false
         val method = findSuspendMethod(provider, "getMainPage", 2)
@@ -581,14 +660,20 @@ object ExtensionRuntime {
     }
 
     private suspend fun invokeSuspend(target: Any, method: Method, arguments: Array<Any?>): Any? {
-        return suspendCoroutine { continuation: Continuation<Any?> ->
+        // Preserve the caller's Job in the Continuation passed into the provider.
+        // CloudStream providers frequently suspend inside network calls; a plain
+        // suspendCoroutine bridge drops prompt cancellation and can leave timed-out
+        // category requests running after the Home Feed has already failed.
+        return suspendCancellableCoroutine { continuation ->
             try {
                 val result = method.invoke(target, *(arguments + continuation))
-                if (result !== COROUTINE_SUSPENDED) continuation.resume(result)
+                if (result !== COROUTINE_SUSPENDED && continuation.isActive) {
+                    continuation.resume(result)
+                }
             } catch (error: InvocationTargetException) {
-                continuation.resumeWithException(error.targetException)
+                if (continuation.isActive) continuation.resumeWithException(error.targetException)
             } catch (error: Throwable) {
-                continuation.resumeWithException(error)
+                if (continuation.isActive) continuation.resumeWithException(error)
             }
         }
     }
