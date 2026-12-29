@@ -145,7 +145,10 @@ object ExtensionRuntime {
         return loadedExtension
     }
 
-    fun loadInstalled(context: Context): List<LoadedExtension> {
+    fun loadInstalled(
+        context: Context,
+        onProviderLoaded: (LoadedExtension) -> Unit = {}
+    ): List<LoadedExtension> {
         val directory = File(context.filesDir, "extensions")
         if (!directory.isDirectory) return emptyList()
 
@@ -166,10 +169,6 @@ object ExtensionRuntime {
             file.isFile && file.extension.equals("cs3", ignoreCase = true)
         }?.sortedBy { it.name } ?: return emptyList()
         val loadedNow = mutableListOf<LoadedExtension>()
-        // Bound the complete startup pass, not only each individual provider.
-        // A large or unhealthy extension set must never keep CloudStream on its
-        // loading screen for 20 seconds per installed package.
-        val loadDeadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
 
         packages.forEach { packageFile ->
             val hashFile = File(directory, packageFile.name + ".sha256")
@@ -183,14 +182,9 @@ object ExtensionRuntime {
                 val task = FutureTask<LoadedExtension> {
                     load(context.applicationContext, file, hash.readText().trim())
                 }
-                val remainingNanos = loadDeadlineNanos - System.nanoTime()
-                if (remainingNanos <= 0L) {
-                    android.util.Log.w("ExtensionRuntime", "Skipping provider after overall startup deadline: " + file.name)
-                    return null
-                }
                 Thread(task, "provider-load-" + file.name).apply { isDaemon = true }.start()
                 return try {
-                    task.get(minOf(TimeUnit.SECONDS.toNanos(20), remainingNanos), TimeUnit.NANOSECONDS)
+                    task.get(20, TimeUnit.SECONDS)
                 } catch (error: java.util.concurrent.TimeoutException) {
                     task.cancel(true)
                     android.util.Log.e("ExtensionRuntime", "Timed out loading installed provider " + file.name, error)
@@ -206,6 +200,7 @@ object ExtensionRuntime {
                 previousPackage.delete()
                 previousHash.delete()
                 loadedNow.add(current)
+                onProviderLoaded(current)
             } else if (previousPackage.isFile && previousHash.isFile) {
                 removeRegisteredProviders(context, packageFile.absolutePath)
                 packageFile.delete()
@@ -213,7 +208,10 @@ object ExtensionRuntime {
                 val restoredPackage = previousPackage.renameTo(packageFile)
                 val restoredHash = previousHash.renameTo(hashFile)
                 if (restoredPackage && restoredHash) {
-                    attemptLoad(packageFile, hashFile)?.let(loadedNow::add)
+                    attemptLoad(packageFile, hashFile)?.let { restored ->
+                        loadedNow.add(restored)
+                        onProviderLoaded(restored)
+                    }
                 } else {
                     if (restoredPackage) packageFile.renameTo(previousPackage)
                     if (restoredHash) hashFile.renameTo(previousHash)

@@ -75,27 +75,65 @@ class CloudStreamActivity : AppCompatActivity() {
     }
 
     private fun loadProviders() {
-        status("Loading installed providers…")
+        status("Checking installed providers…")
+        providerSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            listOf("Loading providers…")
+        )
+        providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val choices = listOf("All Providers") + providers
+                if (position < choices.size) {
+                    selectedProvider = choices[position]
+                    if (providers.isNotEmpty()) showBrowse()
+                }
+            }
+        }
+
         worker.execute {
-            val loaded = runCatching {
-                ExtensionRuntime.loadInstalled(applicationContext)
+            val outcome = runCatching {
+                ExtensionRuntime.loadInstalled(applicationContext) {
+                    // Publish each provider as soon as its extension has registered.
+                    val currentNames = ExtensionRuntime.providerNames()
+                    runOnUiThread {
+                        if (!isFinishing) publishProviders(currentNames, loading = true)
+                    }
+                }
                 ExtensionRuntime.providerNames()
             }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                providers = loaded.getOrDefault(emptyList())
-                val choices = listOf("All Providers") + providers
-                providerSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, choices)
-                selectedProvider = choices.first()
-                providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                        selectedProvider = choices.getOrElse(position) { "All Providers" }
-                        showBrowse()
-                    }
+                val finalNames = outcome.getOrDefault(ExtensionRuntime.providerNames())
+                publishProviders(finalNames, loading = false)
+                if (finalNames.isEmpty()) {
+                    status("No provider could be loaded. Open Repositories to check or install providers.")
+                } else if (selectedProvider == "All Providers") {
+                    showBrowse()
                 }
-                if (providers.isEmpty()) status("No provider installed. Open Repositories to add a repository and install providers.")
             }
+        }
+    }
+
+    private fun publishProviders(names: List<String>, loading: Boolean) {
+        val previousSelection = selectedProvider
+        providers = names.distinct().sorted()
+        val choices = listOf("All Providers") + providers
+        providerSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, choices)
+        selectedProvider = if (previousSelection in choices) previousSelection else "All Providers"
+        providerSpinner.setSelection(choices.indexOf(selectedProvider).coerceAtLeast(0))
+        results.removeAllViews()
+        if (providers.isNotEmpty()) {
+            results.addView(label("Installed providers (${providers.size})", 16, 0xFFD6A84B.toInt(), true))
+            providers.forEach { name ->
+                results.addView(label("✓  $name", 14, 0xFFFFFFFF.toInt()))
+            }
+        } else {
+            results.addView(label(if (loading) "Waiting for the first provider…" else "No provider loaded.", 13, 0xFFB8C0CC.toInt()))
+        }
+        if (loading && providers.isNotEmpty()) {
+            results.addView(label("Loading remaining providers…", 12, 0xFFB8C0CC.toInt()))
         }
     }
 
