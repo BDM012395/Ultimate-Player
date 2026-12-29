@@ -1,7 +1,7 @@
 {
-  "version": "0.9.7",
-  "versionCode": 48,
+  "version": "0.9.8",
+  "versionCode": 49,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.7/Universal-Player.apk",
-  "releaseNotes": "Series episode import: open series to list episodes, resolve one episode or bulk-resolve all available episodes, and save resolved episodes to the Cloudflare Admin Media Catalog in one publish. Provider Browse All and keyword search remain available."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.8/Universal-Player.apk",
+  "releaseNotes": "Fix GitHub Online Catalog browsing: read sports.json, iptv.m3u and extra-iptv.m3u directly from the Universal-Player-Updates repository without depending on Cloudflare Worker. Cloudflare Admin Media Catalog remains unchanged."
 }
