@@ -3466,9 +3466,14 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(10), 0, dp(8))
             })
         }
+        val isSeriesResult = item.mediaType.contains("series", ignoreCase = true) ||
+            item.mediaType.contains("tv show", ignoreCase = true)
         AlertDialog.Builder(this).setTitle("Details").setView(content)
             .setPositiveButton("PLAY") { _, _ -> resolveHomeProviderResult(item) }
-            .setNeutralButton("IMPORT SERIES") { _, _ -> loadSeriesForCatalogImport(item) }
+            .setNeutralButton(if (isSeriesResult) "IMPORT SERIES" else "ADD TO CATALOG") { _, _ ->
+                if (isSeriesResult) loadSeriesForCatalogImport(item)
+                else resolveHomeProviderResult(item)
+            }
             .setNegativeButton("CLOSE", null).show()
     }
 
