@@ -284,7 +284,9 @@ object ExtensionRuntime {
         val season: Int?,
         val episode: Int?,
         val posterUrl: String?,
-        val description: String?
+        val description: String?,
+        val posterHeaders: Map<String, String> = emptyMap(),
+        val backgroundPosterUrl: String? = null
     )
 
     suspend fun loadSeriesEpisodes(providerName: String, mediaUrl: String): List<SeriesEpisode> {
@@ -303,7 +305,9 @@ object ExtensionRuntime {
                 season = (readProperty(raw, "season") as? Number)?.toInt(),
                 episode = (readProperty(raw, "episode") as? Number)?.toInt(),
                 posterUrl = readProperty(raw, "posterUrl") as? String,
-                description = readProperty(raw, "description") as? String
+                description = readProperty(raw, "description") as? String,
+                posterHeaders = stringHeaders(readProperty(raw, "posterHeaders")),
+                backgroundPosterUrl = readProperty(raw, "backgroundPosterUrl") as? String
             )
         }.sortedWith(compareBy<SeriesEpisode> { it.season ?: Int.MAX_VALUE }.thenBy { it.episode ?: Int.MAX_VALUE }.thenBy { it.name })
     }
