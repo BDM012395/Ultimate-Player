@@ -717,6 +717,7 @@ class MainActivity : AppCompatActivity() {
                         val labels = rows.map { "${it.first}\n${it.second}\nGITHUB: $fileName" }.toTypedArray()
                         AlertDialog.Builder(this).setTitle("GITHUB — $source (${rows.size})")
                             .setItems(labels) { _, index -> showGitHubCatalogItemActions(source, rows[index].first, rows[index].second) }
+                            .setPositiveButton("＋ ADD LINK") { _, _ -> showGitHubCatalogAddDialog(source) }
                             .setNegativeButton("CLOSE", null).show()
                     }
                 }
@@ -756,12 +757,87 @@ class MainActivity : AppCompatActivity() {
     private fun showGitHubCatalogItemActions(source: String, oldTitle: String, oldUrl: String) {
         val fileName = if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"
         AlertDialog.Builder(this).setTitle(oldTitle)
-            .setMessage("Source: GitHub / $fileName\n\n$oldUrl\n\nयह GitHub source सीधे पढ़ा गया है। Edit या Delete करने के लिए GitHub repository में यही file खोलें। Cloudflare Catalog इससे अलग और अप्रभावित है।")
-            .setPositiveButton("OPEN GITHUB FILE") { _, _ ->
-                val fileUrl = "https://github.com/BDM012395/Universal-Player-Updates/blob/main/$fileName"
-                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(fileUrl)))
+            .setMessage("Source: GitHub / $fileName\\n\\n$oldUrl\\n\\nयहीं से GitHub लिंक Edit या Delete कर सकते हैं।")
+            .setPositiveButton("EDIT") { _, _ -> showGitHubCatalogEditDialog(source, oldTitle, oldUrl) }
+            .setNeutralButton("DELETE") { _, _ ->
+                AlertDialog.Builder(this).setTitle("GitHub से Delete करें?")
+                    .setMessage("'$oldTitle' को $fileName से स्थायी रूप से हटाया जाएगा।")
+                    .setNegativeButton("CANCEL", null)
+                    .setPositiveButton("DELETE") { _, _ -> mutateGitHubCatalogItem(source, oldTitle, oldUrl, "", "", true) }
+                    .show()
             }
             .setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun showGitHubCatalogEditDialog(source: String, oldTitle: String, oldUrl: String) {
+        val titleInput = EditText(this).apply { setText(oldTitle); setSingleLine(true); hint = "Link title" }
+        val urlInput = EditText(this).apply { setText(oldUrl); minLines = 2; hint = "https://..." }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(TextView(this@MainActivity).apply { text = "Title" }); addView(titleInput)
+            addView(TextView(this@MainActivity).apply { text = "URL" }); addView(urlInput)
+        }
+        AlertDialog.Builder(this).setTitle("Edit GitHub Link").setView(form)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("SAVE") { _, _ ->
+                mutateGitHubCatalogItem(source, oldTitle, oldUrl, titleInput.text.toString().trim(), urlInput.text.toString().trim(), false)
+            }.show()
+    }
+
+    private fun showGitHubCatalogAddDialog(source: String) {
+        val titleInput = EditText(this).apply { hint = "Link title"; setSingleLine(true) }
+        val urlInput = EditText(this).apply { hint = "https://..."; minLines = 2 }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(TextView(this@MainActivity).apply { text = "Title" }); addView(titleInput)
+            addView(TextView(this@MainActivity).apply { text = "URL" }); addView(urlInput)
+        }
+        AlertDialog.Builder(this).setTitle("Add to GitHub — $source").setView(form)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("ADD LINK") { _, _ ->
+                val title = titleInput.text.toString().trim()
+                val url = urlInput.text.toString().trim()
+                if (title.isBlank() || !(url.startsWith("https://") || url.startsWith("http://"))) {
+                    Toast.makeText(this, "Valid title और HTTP/HTTPS URL जरूरी हैं।", Toast.LENGTH_LONG).show()
+                } else appendGitHubCatalogItem(source, title, url)
+            }.show()
+    }
+
+    private fun appendGitHubCatalogItem(source: String, title: String, url: String) {
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) {
+            Toast.makeText(this, "GitHub में Add करने के लिए Admin login जरूरी है।", Toast.LENGTH_LONG).show()
+            showCatalogAdmin()
+            return
+        }
+        Thread {
+            try {
+                val raw = adminSourceRequest(endpoint, key, source).optString("content")
+                val updated = if (source == "sports") {
+                    val root = JSONObject(raw)
+                    val items = root.optJSONArray("items") ?: JSONArray()
+                    if ((0 until items.length()).any { items.optJSONObject(it)?.optString("url") == url })
+                        throw IllegalStateException("यह लिंक GitHub catalog में पहले से मौजूद है।")
+                    items.put(JSONObject().put("title", title).put("url", url).put("category", "Live Sports"))
+                    root.put("version", root.optInt("version", 1) + 1).put("items", items).toString(2)
+                } else {
+                    if (raw.contains(url)) throw IllegalStateException("यह लिंक GitHub playlist में पहले से मौजूद है।")
+                    raw.trimEnd() + "\\n#EXTINF:-1," + title.replace("\\n", " ") + "\\n" + url + "\\n"
+                }
+                adminSourceRequest(endpoint, key, source, updated)
+                runOnUiThread {
+                    Toast.makeText(this, "GitHub में लिंक Add हो गया।", Toast.LENGTH_LONG).show()
+                    showGitHubCatalogItems(source)
+                }
+            } catch (e: Exception) {
+                runOnUiThread { AlertDialog.Builder(this).setTitle("GitHub Add असफल")
+                    .setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() }
+            }
+        }.start()
     }
 
     private fun mutateGitHubCatalogItem(source: String, oldTitle: String, oldUrl: String, newTitle: String, newUrl: String, delete: Boolean) {
