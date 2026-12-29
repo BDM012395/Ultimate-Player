@@ -67,6 +67,7 @@ class ExtensionsActivity : AppCompatActivity() {
         }
         searchSection.addView(searchInput)
         searchSection.addView(actionButton("Search selected provider") { searchProvider() })
+        searchSection.addView(actionButton("Browse all · Load provider catalog") { browseSelectedProvider(reset = true) })
 
         repositoryUrls.addAll(getSharedPreferences("extension_repositories", MODE_PRIVATE)
             .getStringSet("urls", emptySet()).orEmpty())
@@ -391,13 +392,82 @@ class ExtensionsActivity : AppCompatActivity() {
                 ) {
                     selectedProvider = name
                     showLoadedProviders(names)
-                    searchInput.requestFocus()
+                    searchInput.clearFocus()
+                    searchInput.text?.clear()
+                    browseSelectedProvider(reset = true)
                 })
             }
         }
     }
 
+
+    private var browsePage = 1
+    private var browseLoading = false
+    private var browseHasNext = false
+    private val browseSeen = linkedSetOf<String>()
+
+    private fun browseSelectedProvider(reset: Boolean) {
+        val provider = selectedProvider
+        if (provider.isNullOrBlank()) {
+            message("Select a provider", "Choose a loaded provider first.")
+            return
+        }
+        if (browseLoading) return
+        if (reset) {
+            browsePage = 1
+            browseHasNext = false
+            browseSeen.clear()
+            clearSearchResults()
+        } else if (!browseHasNext) return
+        browseLoading = true
+        val page = browsePage
+        searchSection.addView(label("Loading " + provider + " catalog…", 12, 0xFFB8C0CC.toInt()))
+        worker.execute {
+            runSuspend({ ExtensionRuntime.getMainPage(provider, page) }) { result ->
+                browseLoading = false
+                while (searchSection.childCount > 4 &&
+                    (searchSection.getChildAt(searchSection.childCount - 1) as? TextView)
+                        ?.text?.toString()?.startsWith("Loading ") == true
+                ) searchSection.removeViewAt(searchSection.childCount - 1)
+                result.onSuccess { sections ->
+                    var added = 0
+                    sections.forEach { section ->
+                        val fresh = section.items.filter { browseSeen.add(provider + "|" + it.url) }
+                        if (fresh.isEmpty()) return@forEach
+                        added += fresh.size
+                        searchSection.addView(label(section.name, 15, 0xFFD6A84B.toInt(), true))
+                        fresh.forEach { item ->
+                            searchSection.addView(actionButton(item.title, item.mediaType) {
+                                resolveAndPlay(item.providerName, item.url, item.title, item.mediaType)
+                            })
+                        }
+                    }
+                    browseHasNext = sections.any { it.hasNext }
+                    if (browseHasNext) {
+                        browsePage = page + 1
+                        searchSection.addView(actionButton("Load more · Page " + browsePage) {
+                            browseSelectedProvider(reset = false)
+                        })
+                    } else if (added == 0 && browseSeen.isEmpty()) {
+                        searchSection.addView(label(
+                            "इस Provider ने Browse/Homepage catalog नहीं दिया। इस Provider के लिए Keyword Search इस्तेमाल करें।",
+                            13, 0xFFB8C0CC.toInt()
+                        ))
+                    } else if (added == 0) {
+                        searchSection.addView(label("इस Provider की उपलब्ध लिस्ट पूरी हो गई।", 12, 0xFFB8C0CC.toInt()))
+                    }
+                }.onFailure { error ->
+                    searchSection.addView(label(
+                        "Browse catalog failed: " + (error.message ?: error.javaClass.simpleName) + ". Keyword Search अभी भी उपलब्ध है.",
+                        13, 0xFFFFB6B6.toInt()
+                    ))
+                }
+            }
+        }
+    }
+
     private fun searchProvider() {
+
         val provider = selectedProvider
         val query = searchInput.text.toString().trim()
         if (provider.isNullOrBlank()) {
@@ -426,8 +496,8 @@ class ExtensionsActivity : AppCompatActivity() {
     }
 
     private fun clearSearchResults() {
-        if (searchSection.childCount > 3) {
-            searchSection.removeViews(3, searchSection.childCount - 3)
+        if (searchSection.childCount > 4) {
+            searchSection.removeViews(4, searchSection.childCount - 4)
         }
     }
 
