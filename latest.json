@@ -1,7 +1,7 @@
 {
-  "version": "0.9.9",
-  "versionCode": 50,
+  "version": "0.9.10",
+  "versionCode": 51,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.9/Universal-Player.apk",
-  "releaseNotes": "Manage GitHub Online Catalog directly in the app: add new links, edit titles/URLs, and delete items in sports.json, iptv.m3u and extra-iptv.m3u. Requires Admin Catalog login for GitHub writes. Cloudflare Admin Media Catalog remains independent and unchanged."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.10/Universal-Player.apk",
+  "releaseNotes": "Home Screen movie details now show ADD TO CATALOG. Choose a resolved stream and open the Cloudflare Movies Catalog editor with movie details and playback metadata prefilled. Existing series import remains available. Package and stable signing identity unchanged."
 }
