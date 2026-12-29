@@ -675,26 +675,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showGitHubCatalogItems(source: String) {
-        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
-        val endpoint = prefs.getString("endpoint", "").orEmpty()
-        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
-        if (endpoint.isBlank() || key.isNullOrBlank()) {
-            Toast.makeText(this, "GitHub source management के लिए Admin login जरूरी है।", Toast.LENGTH_LONG).show()
-            showCatalogAdmin()
-            return
-        }
-        Toast.makeText(this, "GitHub source लोड हो रहा है…", Toast.LENGTH_SHORT).show()
+        require(source in setOf("sports", "iptv", "extra-iptv"))
+        Toast.makeText(this, "GitHub ऑनलाइन कैटलॉग लोड हो रहा है…", Toast.LENGTH_SHORT).show()
         Thread {
             try {
-                val response = adminSourceRequest(endpoint, key, source)
-                val raw = response.optString("content")
+                // Public catalog browsing is read directly from the independent Updates repository.
+                // It deliberately does not call the Cloudflare Admin Worker.
+                val raw = readPublicGitHubCatalogSource(source)
                 val rows = mutableListOf<Pair<String, String>>()
                 if (source == "sports") {
                     val root = JSONObject(raw)
                     val items = root.optJSONArray("items") ?: JSONArray()
                     for (i in 0 until items.length()) {
                         val item = items.optJSONObject(i) ?: continue
-                        rows.add(item.optString("title", "Untitled") to item.optString("url"))
+                        val title = item.optString("title", "Untitled").ifBlank { "Untitled" }
+                        val url = item.optString("url").trim()
+                        if (url.startsWith("https://") || url.startsWith("http://")) rows.add(title to url)
                     }
                 } else {
                     var pendingTitle = ""
@@ -702,7 +698,10 @@ class MainActivity : AppCompatActivity() {
                         when {
                             line.startsWith("#EXTINF", true) -> pendingTitle = line.substringAfterLast(',').trim().ifBlank { "Untitled" }
                             line.isNotBlank() && !line.startsWith("#") -> {
-                                rows.add((pendingTitle.ifBlank { line.substringAfterLast('/').take(80) }) to line.trim())
+                                val url = line.trim()
+                                if (url.startsWith("https://") || url.startsWith("http://")) {
+                                    rows.add((pendingTitle.ifBlank { url.substringAfterLast('/').take(80) }) to url)
+                                }
                                 pendingTitle = ""
                             }
                         }
@@ -710,47 +709,59 @@ class MainActivity : AppCompatActivity() {
                 }
                 runOnUiThread {
                     if (rows.isEmpty()) {
-                        AlertDialog.Builder(this).setTitle("GitHub — ${source}.")
-                            .setMessage("इस source file में कोई item नहीं मिला।")
+                        AlertDialog.Builder(this).setTitle("GitHub — $source")
+                            .setMessage("GitHub source पढ़ा गया, लेकिन इसमें कोई valid HTTP/HTTPS item नहीं मिला।")
                             .setPositiveButton("OK", null).show()
                     } else {
-                        val labels = rows.map { "${it.first}\n${it.second}\nGITHUB: ${if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"}" }.toTypedArray()
-                        AlertDialog.Builder(this).setTitle("GITHUB — ${source}")
+                        val fileName = if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"
+                        val labels = rows.map { "${it.first}\n${it.second}\nGITHUB: $fileName" }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle("GITHUB — $source (${rows.size})")
                             .setItems(labels) { _, index -> showGitHubCatalogItemActions(source, rows[index].first, rows[index].second) }
                             .setNegativeButton("CLOSE", null).show()
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread { AlertDialog.Builder(this).setTitle("GitHub source unavailable")
-                    .setMessage(e.message ?: "Worker endpoint उपलब्ध नहीं है।")
+                    .setMessage(e.message ?: "GitHub repository से source पढ़ा नहीं जा सका।")
                     .setPositiveButton("OK", null).show() }
             }
         }.start()
     }
 
+    private fun readPublicGitHubCatalogSource(source: String): String {
+        val fileName = when (source) {
+            "sports" -> "sports.json"
+            "iptv" -> "iptv.m3u"
+            "extra-iptv" -> "extra-iptv.m3u"
+            else -> throw IllegalArgumentException("Unsupported GitHub catalog source.")
+        }
+        val url = URL("https://raw.githubusercontent.com/BDM012395/Universal-Player-Updates/main/$fileName")
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 25000
+            setRequestProperty("Accept", "text/plain, application/json")
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw java.io.IOException("GitHub $fileName HTTP $code")
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun showGitHubCatalogItemActions(source: String, oldTitle: String, oldUrl: String) {
+        val fileName = if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"
         AlertDialog.Builder(this).setTitle(oldTitle)
-            .setMessage("Source: GitHub / ${if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"}\nयह Edit/Delete ऑनलाइन source file को बदलेगा।")
-            .setPositiveButton("EDIT") { _, _ ->
-                val titleInput = EditText(this).apply { setText(oldTitle); setSingleLine(true) }
-                val urlInput = EditText(this).apply { setText(oldUrl); setSingleLine(false); minLines = 2 }
-                val form = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
-                    addView(titleInput); addView(urlInput)
-                }
-                AlertDialog.Builder(this).setTitle("Edit GitHub Item").setView(form)
-                    .setNegativeButton("CANCEL", null).setPositiveButton("SAVE") { _, _ ->
-                        mutateGitHubCatalogItem(source, oldTitle, oldUrl, titleInput.text.toString().trim(), urlInput.text.toString().trim(), false)
-                    }.show()
+            .setMessage("Source: GitHub / $fileName\n\n$oldUrl\n\nयह GitHub source सीधे पढ़ा गया है। Edit या Delete करने के लिए GitHub repository में यही file खोलें। Cloudflare Catalog इससे अलग और अप्रभावित है।")
+            .setPositiveButton("OPEN GITHUB FILE") { _, _ ->
+                val fileUrl = "https://github.com/BDM012395/Universal-Player-Updates/blob/main/$fileName"
+                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(fileUrl)))
             }
-            .setNegativeButton("CANCEL", null)
-            .setNeutralButton("DELETE") { _, _ ->
-                AlertDialog.Builder(this).setTitle("Delete from GitHub?")
-                    .setMessage("'$oldTitle' को GitHub की ${if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"} file से हटाया जाएगा। यह ऑनलाइन कैटलॉग को प्रभावित करेगा।")
-                    .setNegativeButton("CANCEL", null).setPositiveButton("DELETE") { _, _ ->
-                        mutateGitHubCatalogItem(source, oldTitle, oldUrl, "", "", true)
-                    }.show()
-            }.show()
+            .setNegativeButton("CLOSE", null).show()
     }
 
     private fun mutateGitHubCatalogItem(source: String, oldTitle: String, oldUrl: String, newTitle: String, newUrl: String, delete: Boolean) {
