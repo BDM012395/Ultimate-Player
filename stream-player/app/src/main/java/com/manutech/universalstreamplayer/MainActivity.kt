@@ -2820,12 +2820,13 @@ class MainActivity : AppCompatActivity() {
             pageRequests.forEach { (provider, requestedPage) ->
                 val providerHasMore = java.util.concurrent.atomic.AtomicBoolean(false)
                 var providerPageCompleted = false
+                var providerTask: java.util.concurrent.FutureTask<Boolean>? = null
                 homeFeedExecutor.execute {
                     try {
                         // Bound the entire provider homepage call, including registry lookup,
                         // category reflection and provider callbacks. A provider that ignores
                         // coroutine cancellation must not keep the Home feed spinner forever.
-                        val providerTask = java.util.concurrent.FutureTask<Boolean> {
+                        providerTask = java.util.concurrent.FutureTask<Boolean> {
                             ExtensionRuntime.getMainPageProgressive(provider, requestedPage) { section ->
                             anySuccess.set(true)
                             if (section.hasNext) providerHasMore.set(true)
@@ -2933,11 +2934,12 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         }
-                        Thread(providerTask, "home-feed-provider-" + provider).apply { isDaemon = true }.start()
-                        providerTask.get(ExtensionRuntime.homepageTimeoutMs(provider) + 5_000L, TimeUnit.MILLISECONDS)
+                        val task = requireNotNull(providerTask)
+                        Thread(task, "home-feed-provider-" + provider).apply { isDaemon = true }.start()
+                        task.get(ExtensionRuntime.homepageTimeoutMs(provider) + 5_000L, TimeUnit.MILLISECONDS)
                         providerPageCompleted = true
                     } catch (error: Throwable) {
-                        providerTask.cancel(true)
+                        providerTask?.cancel(true)
                         android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
                     } finally {
                         if (providerPageCompleted) {
