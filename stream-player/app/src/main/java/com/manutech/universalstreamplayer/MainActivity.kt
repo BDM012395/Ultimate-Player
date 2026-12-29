@@ -2921,7 +2921,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         }
                         Thread(providerTask, "home-feed-provider-" + provider).apply { isDaemon = true }.start()
-                        providerTask.get(ExtensionRuntime.homepageTimeoutMs(provider), TimeUnit.MILLISECONDS)
+                        providerTask.get(ExtensionRuntime.homepageTimeoutMs(provider) + 5_000L, TimeUnit.MILLISECONDS)
                     } catch (error: Throwable) {
                         android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
                     } finally {

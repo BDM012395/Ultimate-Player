@@ -1,7 +1,7 @@
 {
-  "version": "0.9.3",
-  "versionCode": 44,
+  "version": "0.9.4",
+  "versionCode": 45,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.3/Universal-Player.apk",
-  "releaseNotes": "Provider Home Feed resilience: adaptive timeout for providers that explicitly load homepage categories sequentially, more precise per-category failure diagnostics, and unchanged independent provider loading."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.4/Universal-Player.apk",
+  "releaseNotes": "CloudStream-style coroutine homepage execution: provider-specific timeouts, concurrent category loading by default, sequential loading when declared, and isolated category failures."
 }
