@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.content.Intent
 import org.json.JSONObject
+import org.json.JSONArray
 import com.manutech.universalstreamplayer.extensions.ExtensionRepositoryClient
 import com.manutech.universalstreamplayer.extensions.ExtensionRuntime
 import java.util.concurrent.Executors
@@ -438,7 +439,7 @@ class ExtensionsActivity : AppCompatActivity() {
                         searchSection.addView(label(section.name, 15, 0xFFD6A84B.toInt(), true))
                         fresh.forEach { item ->
                             searchSection.addView(actionButton(item.title, item.mediaType) {
-                                resolveAndPlay(item.providerName, item.url, item.title, item.mediaType)
+                                inspectSeriesOrResolve(item.providerName, item.url, item.title, item.mediaType)
                             })
                         }
                     }
@@ -499,6 +500,99 @@ class ExtensionsActivity : AppCompatActivity() {
         if (searchSection.childCount > 4) {
             searchSection.removeViews(4, searchSection.childCount - 4)
         }
+    }
+
+
+    private fun inspectSeriesOrResolve(provider: String, url: String, title: String, mediaType: String?) {
+        val looksLikeSeries = mediaType?.contains("SERIES", true) == true || mediaType?.contains("TV", true) == true || mediaType?.contains("EPISODE", true) == true
+        if (!looksLikeSeries) { resolveAndPlay(provider, url, title, mediaType); return }
+        message("Loading series", "Reading seasons and episodes for $title…")
+        worker.execute {
+            runSuspend({ ExtensionRuntime.loadSeriesEpisodes(provider, url) }) { result ->
+                result.onSuccess { episodes ->
+                    if (episodes.isEmpty()) resolveAndPlay(provider, url, title, mediaType)
+                    else {
+                        val labels = episodes.map { e -> "${e.season?.let { "S%02d".format(it) } ?: "Season ?"} ${e.episode?.let { "E%02d".format(it) } ?: ""} · ${e.name}" }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle("$title · ${episodes.size} episodes")
+                            .setItems(labels) { _, index -> resolveEpisodeAndOffer(provider, episodes[index], title) }
+                            .setPositiveButton("Import all ${episodes.size} episodes") { _, _ -> importAllEpisodes(provider, title, episodes) }
+                            .setNegativeButton("CLOSE", null).show()
+                    }
+                }.onFailure { resolveAndPlay(provider, url, title, mediaType) }
+            }
+        }
+    }
+
+    private fun resolveEpisodeAndOffer(provider: String, episode: ExtensionRuntime.SeriesEpisode, seriesTitle: String) {
+        message("Finding episode stream", "Resolving ${episode.name}…")
+        worker.execute {
+            runSuspend({ ExtensionRuntime.resolveEpisode(provider, episode.data) }) { result ->
+                result.onSuccess { streams ->
+                    if (streams.isEmpty()) message("No playable streams", "Provider returned no links for ${episode.name}.")
+                    else AlertDialog.Builder(this).setTitle("Choose stream · ${episode.name}")
+                        .setItems(streams.map { it.sourceName + (it.quality?.let { q -> " · ${q}p" } ?: "") }.toTypedArray()) { _, index ->
+                            showResolvedStreamActions("$seriesTitle · ${episode.name}", streams[index], "SERIES")
+                        }.setNegativeButton("CLOSE", null).show()
+                }.onFailure { message("Episode resolution failed", it.message ?: it.javaClass.simpleName) }
+            }
+        }
+    }
+
+    private fun importAllEpisodes(provider: String, seriesTitle: String, episodes: List<ExtensionRuntime.SeriesEpisode>) {
+        message("Bulk import started", "Resolving ${episodes.size} episodes. This may take a while…")
+        worker.execute {
+            val payloads = JSONArray()
+            val failures = mutableListOf<String>()
+            episodes.forEach { episode ->
+                try {
+                    val streams = runSuspendBlocking { ExtensionRuntime.resolveEpisode(provider, episode.data) }
+                    val stream = streams.firstOrNull() ?: throw IllegalStateException("No playable stream returned")
+                    if (!stream.drmKey.isNullOrBlank() && stream.drmLicenseUrl.isNullOrBlank()) throw IllegalStateException("Direct DRM content key cannot be published")
+                    payloads.put(catalogPrefillForStream("$seriesTitle · ${episode.name}", stream, episode.season, episode.episode))
+                } catch (error: Throwable) { failures.add("${episode.name}: ${error.message ?: error.javaClass.simpleName}") }
+            }
+            mainHandler.post {
+                if (payloads.length() == 0) message("Bulk import failed", failures.take(8).joinToString("\n").ifBlank { "No episodes could be resolved." })
+                else {
+                    startActivity(Intent(this, MainActivity::class.java).apply {
+                        action = "com.manutech.universalstreamplayer.ADD_TO_CATALOG"
+                        putExtra("admin_catalog_batch", payloads.toString())
+                        putExtra("admin_catalog_batch_failures", failures.joinToString("\n"))
+                    })
+                    finish()
+                }
+            }
+        }
+    }
+
+    private fun <T> runSuspendBlocking(block: suspend () -> T): T {
+        var value: Result<T>? = null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        block.startCoroutine(object : Continuation<T> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(result: Result<T>) { value = result; latch.countDown() }
+        })
+        check(latch.await(9, java.util.concurrent.TimeUnit.MINUTES)) { "Episode request timed out." }
+        return value?.getOrThrow() ?: throw IllegalStateException("Episode request returned no result.")
+    }
+
+    private fun catalogPrefillForStream(title: String, stream: ExtensionRuntime.ResolvedStream, season: Int?, episode: Int?): JSONObject {
+        val mime = when (stream.streamType?.uppercase()) { "M3U8" -> "application/x-mpegURL"; "DASH" -> "application/dash+xml"; else -> null }
+        val headers = JSONObject()
+        stream.headers.forEach { (key, value) -> headers.put(key, value) }
+        stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
+        val drm = JSONObject()
+        stream.drmUuid?.let { drm.put("uuid", it) }; stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
+        stream.drmKeyType?.let { drm.put("kty", it) }
+        if (drm.length() > 0 && headers.length() > 0) drm.put("licenseRequestHeaders", JSONObject(headers.toString()))
+        val playback = JSONObject().put("url", stream.url).put("title", title).put("mimeType", mime).put("headers", headers)
+        if (drm.length() > 0) playback.put("drm", drm)
+        val prefill = JSONObject().put("title", title).put("package", "NOVA_PLAYBACK_V1:$playback")
+            .put("streamUrl", stream.url).put("mimeType", mime).put("headers", headers).put("category", "series")
+        if (drm.length() > 0) prefill.put("drm", drm)
+        if (season != null) prefill.put("season", season)
+        if (episode != null) prefill.put("episode", episode)
+        return prefill
     }
 
     private fun resolveAndPlay(provider: String, url: String, title: String, mediaType: String?) {
