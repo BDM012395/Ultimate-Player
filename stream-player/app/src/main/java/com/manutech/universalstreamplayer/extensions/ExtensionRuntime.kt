@@ -425,41 +425,8 @@ object ExtensionRuntime {
         }?.toMap() ?: emptyMap()
 
     /**
-     * Sequential providers may legitimately need one timeout window per declared category.
-     * Keep the normal provider deadline short, but don't cut off a provider that explicitly
-     * requests sequential homepage loading and has several categories.
-     */
-    fun homepageTimeoutMs(providerName: String): Long {
-        return try {
-            val provider = findProvider(providerName)
-            val entries = (readProperty(provider, "mainPage") as? Iterable<*>)?.count() ?: 0
-            val sequential = readProperty(provider, "sequentialMainPage") as? Boolean ?: false
-            if (!sequential || entries <= 1) 35_000L
-            else (10_000L + entries.coerceAtMost(4) * 25_000L +
-                ((readProperty(provider, "sequentialMainPageDelay") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L)
-                    .coerceAtMost(5_000L) * (entries - 1).coerceAtMost(3)).coerceAtMost(120_000L)
-        } catch (error: Throwable) {
-            android.util.Log.w("ExtensionRuntime", "Could not determine homepage timeout for " + providerName, error)
-            35_000L
-        }
-    }
-
-    /**
-     * Calls CloudStream's real MainAPI.getMainPage(page, MainPageRequest)
-     * for every homepage category declared by the provider. Search is deliberately
-     * not used as a fallback: providers without a homepage simply return no sections.
-     */
-    suspend fun getMainPage(providerName: String, page: Int): List<HomePageSection> {
-        val sections = mutableListOf<HomePageSection>()
-        getMainPageProgressive(providerName, page) { section -> sections.add(section) }
-        return sections
-    }
-
-    /** Emits each completed category immediately; callback order follows completion order. */
-    /**
-     * Executes provider homepage requests with CloudStream's coroutine semantics:
-     * provider-specific timeout, bounded timeout range, concurrent category requests
-     * by default, and sequential requests/delay when declared by the provider.
+     * Match CloudStream's homepage timeout contract: 120s default, provider override,
+     * bounded to 5s..8m.
      */
     fun homepageTimeoutMs(providerName: String): Long {
         return try {
@@ -478,6 +445,7 @@ object ExtensionRuntime {
         return sections
     }
 
+    /** Emits categories as they complete; one category failure does not cancel siblings. */
     fun getMainPageProgressive(
         providerName: String,
         page: Int,
@@ -488,11 +456,14 @@ object ExtensionRuntime {
         val entries = (readProperty(provider, "mainPage") as? Iterable<*>)?.filterNotNull().orEmpty()
         if (entries.isEmpty()) return@runBlocking false
         val method = findSuspendMethod(provider, "getMainPage", 2)
-        val requestClass = Class.forName("com.lagradost.cloudstream3.MainPageRequest", true, provider.javaClass.classLoader)
+        val requestClass = Class.forName(
+            "com.lagradost.cloudstream3.MainPageRequest", true, provider.javaClass.classLoader
+        )
         val constructor = requestClass.constructors.firstOrNull { it.parameterCount == 3 }
             ?: throw NoSuchMethodException("CloudStream MainPageRequest constructor is unavailable.")
         val sequential = readProperty(provider, "sequentialMainPage") as? Boolean ?: false
-        val delayMs = (readProperty(provider, "sequentialMainPageDelay") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+        val delayMs = (readProperty(provider, "sequentialMainPageDelay") as? Number)
+            ?.toLong()?.coerceAtLeast(0L) ?: 0L
 
         suspend fun fetch(entry: Any): List<HomePageSection> {
             val name = readProperty(entry, "name") as? String ?: return emptyList()
@@ -508,15 +479,17 @@ object ExtensionRuntime {
                 val sectionName = (readProperty(pageList, "name") as? String).orEmpty().ifBlank { name }
                 val responseHorizontal =
                     (readProperty(pageList, "isHorizontalImages") as? Boolean)
-                        ?: (readProperty(pageList, "horizontalImages") as? Boolean)
-                        ?: false
+                        ?: (readProperty(pageList, "horizontalImages") as? Boolean) ?: false
                 val items = (readProperty(pageList, "list") as? Iterable<*>)?.mapNotNull { item ->
                     if (item == null) return@mapNotNull null
                     val title = readProperty(item, "name") as? String ?: return@mapNotNull null
                     val url = readProperty(item, "url") as? String ?: return@mapNotNull null
                     if (title.isBlank() || url.isBlank()) return@mapNotNull null
                     HomePageItem(
-                        providerName = providerName, sectionName = sectionName, title = title, url = url,
+                        providerName = providerName,
+                        sectionName = sectionName,
+                        title = title,
+                        url = url,
                         posterUrl = readProperty(item, "posterUrl") as? String,
                         posterHeaders = stringHeaders(readProperty(item, "posterHeaders")),
                         backgroundPosterUrl = readProperty(item, "backgroundPosterUrl") as? String,
@@ -534,25 +507,27 @@ object ExtensionRuntime {
 
         kotlinx.coroutines.withTimeout(homepageTimeoutMs(providerName)) {
             if (sequential) {
-                entries.forEachIndexed { index, entry ->
+                for ((index, entry) in entries.withIndex()) {
                     try {
                         fetch(entry).forEach(onSection)
                     } catch (error: Throwable) {
                         if (error is kotlinx.coroutines.CancellationException) throw error
-                        val category = (runCatching { readProperty(entry, "name") as? String }.getOrNull())
-                            .orEmpty().ifBlank { "unnamed" }
-                        android.util.Log.w("ExtensionRuntime",
-                            "Homepage category failed: provider=$providerName category=$category cause=${error.javaClass.simpleName}: ${error.message}", error)
+                        val category = (readProperty(entry, "name") as? String) ?: "unnamed"
+                        android.util.Log.w(
+                            "ExtensionRuntime",
+                            "Homepage category failed: provider=$providerName category=$category",
+                            error
+                        )
                     }
-                    if (delayMs > 0 && index < entries.lastIndex) kotlinx.coroutines.delay(delayMs)
+                    if (delayMs > 0L && index < entries.lastIndex) kotlinx.coroutines.delay(delayMs)
                 }
             } else {
                 kotlinx.coroutines.supervisorScope {
                     val completed = kotlinx.coroutines.channels.Channel<Pair<Any, Result<List<HomePageSection>>>>(
                         kotlinx.coroutines.channels.Channel.UNLIMITED
                     )
-                    entries.forEach { entry ->
-                        kotlinx.coroutines.launch {
+                    for (entry in entries) {
+                        this.launch {
                             val result = runCatching { fetch(entry) }
                             completed.send(entry to result)
                         }
@@ -563,8 +538,11 @@ object ExtensionRuntime {
                             onSuccess = { sections -> sections.forEach(onSection) },
                             onFailure = { error ->
                                 if (error is kotlinx.coroutines.CancellationException) throw error
-                                android.util.Log.w("ExtensionRuntime",
-                                    "Homepage category failed: provider=$providerName category=${runCatching { readProperty(entry, "name") as? String }.getOrNull()} cause=${error.javaClass.simpleName}: ${error.message}", error)
+                                android.util.Log.w(
+                                    "ExtensionRuntime",
+                                    "Homepage category failed: provider=$providerName category=${readProperty(entry, "name")}",
+                                    error
+                                )
                             }
                         )
                     }
