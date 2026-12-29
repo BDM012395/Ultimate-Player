@@ -1257,6 +1257,7 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
         val poster = EditText(this).apply { hint = "Poster image URL (optional — paste manually if link has no image)"; setText(prefill?.optString("posterUrl")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("posterUrl").orEmpty()) }
+        val posterHeaders = JSONObject(prefill?.optJSONObject("posterHeaders")?.toString() ?: editing?.second?.optJSONObject("posterHeaders")?.toString() ?: "{}")
         val metadataStatus = TextView(this).apply {
             text = "Stream/page link से उपलब्ध title, poster और description अपने-आप लाने की कोशिश करें। बाकी जानकारी manually भर सकते हैं।"
             setTextColor(0xFFB8C0CC.toInt())
@@ -1458,6 +1459,7 @@ class MainActivity : AppCompatActivity() {
                                     saved.remove("headers"); saved.remove("drm"); saved.remove("clearKey"); saved.remove("mimeType")
                                     val posterUrl = poster.text.toString().trim()
                                     if (posterUrl.isNotBlank()) saved.put("posterUrl", posterUrl) else saved.remove("posterUrl")
+                                    if (posterHeaders.length() > 0) saved.put("posterHeaders", posterHeaders) else saved.remove("posterHeaders")
                                     val descriptionText = description.text.toString().trim()
                                     if (descriptionText.isNotBlank()) saved.put("description", descriptionText) else saved.remove("description")
                                     val yearText = year.text.toString().trim()
@@ -2890,7 +2892,7 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(0xFFFFFFFF.toInt())
                     setPadding(dp(3), dp(6), dp(3), dp(2))
                 })
-                val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                val imageUrl = item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() }
                 if (!imageUrl.isNullOrBlank()) {
                     val requestHeaders = Headers.Builder().apply {
                         item.posterHeaders.forEach { (key, value) -> add(key, value) }
@@ -3079,7 +3081,7 @@ class MainActivity : AppCompatActivity() {
                                         setTextColor(0xFFFFFFFF.toInt())
                                         setPadding(dp(2), dp(6), dp(2), dp(2))
                                     }, LinearLayout.LayoutParams(tileWidth - dp(10), -2))
-                                    val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                                    val imageUrl = item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() }
                                     if (!imageUrl.isNullOrBlank()) {
                                         val requestHeaders = Headers.Builder().apply {
                                             item.posterHeaders.forEach { (key, value) -> add(key, value) }
@@ -3307,7 +3309,7 @@ class MainActivity : AppCompatActivity() {
                                             setPadding(0, dp(5), 0, 0)
                                         })
                                         resultCard.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-                                        (item.posterUrl ?: item.backgroundPosterUrl)?.takeIf { it.isNotBlank() }?.let { imageUrl ->
+                                        (item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() })?.let { imageUrl ->
                                             val searchHeaders = Headers.Builder().apply {
                                                 item.posterHeaders.forEach { (key, value) -> add(key, value) }
                                             }.build()
@@ -3555,7 +3557,17 @@ class MainActivity : AppCompatActivity() {
                         val entry = JSONObject().put("id", id).put("title", episode.name)
                             .put("seriesName", series.title).put("season", season).put("episode", number)
                             .put("playbackConfigId", configId).put("enabled", true)
-                        (episode.posterUrl ?: series.posterUrl)?.takeIf { it.isNotBlank() }?.let { entry.put("posterUrl", it) }
+                        (episode.posterUrl?.takeIf { it.isNotBlank() }
+                            ?: episode.backgroundPosterUrl?.takeIf { it.isNotBlank() }
+                            ?: series.posterUrl?.takeIf { it.isNotBlank() }
+                            ?: series.backgroundPosterUrl?.takeIf { it.isNotBlank() })
+                            ?.let { entry.put("posterUrl", it) }
+                        val episodePosterHeaders = episode.posterHeaders.ifEmpty { series.posterHeaders }
+                        if (episodePosterHeaders.isNotEmpty()) {
+                            val posterHeaders = JSONObject()
+                            episodePosterHeaders.forEach { (name, value) -> posterHeaders.put(name, value) }
+                            entry.put("posterHeaders", posterHeaders)
+                        }
                         episode.description?.takeIf { it.isNotBlank() }?.let { entry.put("description", it) }
                         items.put(entry)
                         saved++
@@ -3670,7 +3682,13 @@ class MainActivity : AppCompatActivity() {
             .put("drm", drm).put("mimeType", mime)
         val prefill = JSONObject().put("title", item.title).put("category", "Movies")
             .put("streamUrl", stream.url).put("package", "NOVA_PLAYBACK_V1:" + playback.toString())
-        item.posterUrl?.takeIf { it.isNotBlank() }?.let { prefill.put("posterUrl", it) }
+        (item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() })
+            ?.let { prefill.put("posterUrl", it) }
+        if (item.posterHeaders.isNotEmpty()) {
+            val posterHeaders = JSONObject()
+            item.posterHeaders.forEach { (name, value) -> posterHeaders.put(name, value) }
+            prefill.put("posterHeaders", posterHeaders)
+        }
         item.plot?.takeIf { it.isNotBlank() }?.let { prefill.put("description", it) }
         item.year?.takeIf { it.isNotBlank() }?.let { prefill.put("year", it) }
         loadAdminCatalogForMovie(prefill)
@@ -3924,13 +3942,26 @@ class MainActivity : AppCompatActivity() {
         val language: String = "",
         val playbackValue: String = streamUrl,
         val isPlaylist: Boolean = false,
-        val playbackConfigId: String = ""
+        val playbackConfigId: String = "",
+        val posterHeaders: Map<String, String> = emptyMap()
     )
 
     private val remoteMediaEntries = mutableListOf<RemoteMediaEntry>()
     private val mediaCatalogPrefs by lazy { getSharedPreferences("universal_media_catalog", MODE_PRIVATE) }
     private val mediaCatalogApiUrl = "https://raw.githubusercontent.com/BDM012395/Universal-Player-Updates/main/media-catalog/catalog.json"
     private val privatePlaybackApiBase = "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev"
+
+    private fun jsonObjectStringMap(value: JSONObject?): Map<String, String> {
+        if (value == null) return emptyMap()
+        return buildMap {
+            val keys = value.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val item = value.optString(key)
+                if (key.isNotBlank() && item.isNotBlank()) put(key, item)
+            }
+        }
+    }
 
     private fun mediaPlaybackValue(item: JSONObject, streamUrl: String): String {
         val explicitPackage = item.optString("playbackPackage").trim()
@@ -4015,7 +4046,8 @@ class MainActivity : AppCompatActivity() {
                             item.optString("language").trim(),
                             mediaPlaybackValue(item, streamUrl),
                             item.optBoolean("playlist", false),
-                            playbackConfigId
+                            playbackConfigId,
+                            posterHeaders = jsonObjectStringMap(item.optJSONObject("posterHeaders"))
                         ))
                     }
                 }
@@ -4075,7 +4107,8 @@ class MainActivity : AppCompatActivity() {
                         item.optString("posterUrl").ifBlank { item.optString("imageUrl") }.ifBlank { item.optString("thumbnailUrl") }, item.optString("year"), item.optString("rating"), item.optString("description"),
                         item.optString("season"), item.optString("episode"), item.optString("episodeTitle"),
                         item.optString("genre"), item.optString("director"), item.optString("cast"), item.optString("language"),
-                        mediaPlaybackValue(item, stream), item.optBoolean("playlist", false), playbackConfigId
+                        mediaPlaybackValue(item, stream), item.optBoolean("playlist", false), playbackConfigId,
+                        posterHeaders = jsonObjectStringMap(item.optJSONObject("posterHeaders"))
                     ))
                 }
             }
@@ -4233,6 +4266,7 @@ class MainActivity : AppCompatActivity() {
                         try {
                             val connection = java.net.URL(entry.posterUrl).openConnection()
                             connection.connectTimeout = 8000; connection.readTimeout = 10000
+                            entry.posterHeaders.forEach { (name, value) -> connection.setRequestProperty(name, value) }
                             if (connection.contentLength > 5 * 1024 * 1024) return@Thread
                             val imageBytes = connection.getInputStream().use { input ->
                                 val output = java.io.ByteArrayOutputStream()
@@ -4362,6 +4396,7 @@ class MainActivity : AppCompatActivity() {
                     val connection = java.net.URL(entry.posterUrl).openConnection()
                     connection.connectTimeout = 8000
                     connection.readTimeout = 10000
+                    entry.posterHeaders.forEach { (name, value) -> connection.setRequestProperty(name, value) }
                     val bytes = connection.getInputStream().use { input ->
                         val output = java.io.ByteArrayOutputStream()
                         val buffer = ByteArray(8192)

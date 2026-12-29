@@ -1,7 +1,7 @@
 {
-  "version": "0.9.10",
-  "versionCode": 51,
+  "version": "0.9.11",
+  "versionCode": 52,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.10/Universal-Player.apk",
-  "releaseNotes": "Home Screen movie details now show ADD TO CATALOG. Choose a resolved stream and open the Cloudflare Movies Catalog editor with movie details and playback metadata prefilled. Existing series import remains available. Package and stable signing identity unchanged."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.11/Universal-Player.apk",
+  "releaseNotes": "Fix CloudStream movie poster import: preserve poster/background image URL and required image request headers when adding a Home Screen movie to the online catalog. Catalog poster grid and details now load images with the saved headers. Package and stable signing identity unchanged."
 }
