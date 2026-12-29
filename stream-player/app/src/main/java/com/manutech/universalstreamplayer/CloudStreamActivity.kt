@@ -234,11 +234,39 @@ class CloudStreamActivity : AppCompatActivity() {
         val headers = JSONObject()
         stream.headers.forEach { (key, value) -> headers.put(key, value) }
         stream.referer?.let { headers.put("Referer", it) }
+
+        // Preserve the provider's authorized playback metadata when handing off to
+        // the existing Media3 player. Do not attempt to derive or bypass DRM keys.
+        val drm = JSONObject()
+        stream.drmUuid?.takeIf { it.isNotBlank() }?.let { drm.put("uuid", it) }
+        stream.drmLicenseUrl?.takeIf { it.isNotBlank() }?.let { drm.put("licenseUrl", it) }
+        stream.drmKid?.takeIf { it.isNotBlank() }?.let { drm.put("kid", it) }
+        stream.drmKey?.takeIf { it.isNotBlank() }?.let { drm.put("key", it) }
+        stream.drmKeyType?.takeIf { it.isNotBlank() }?.let { drm.put("kty", it) }
+        val drmParameters = JSONObject()
+        stream.drmKeyRequestParameters.forEach { (key, value) -> drmParameters.put(key, value) }
+        if (drmParameters.length() > 0) drm.put("keyRequestParameters", drmParameters)
+
+        val subtitles = org.json.JSONArray()
+        stream.subtitles.forEach { subtitle ->
+            val item = JSONObject()
+                .put("url", subtitle.url)
+                .put("language", subtitle.language)
+            if (subtitle.headers.isNotEmpty()) {
+                val subtitleHeaders = JSONObject()
+                subtitle.headers.forEach { (key, value) -> subtitleHeaders.put(key, value) }
+                item.put("headers", subtitleHeaders)
+            }
+            subtitles.put(item)
+        }
+
         val intent = Intent(this, MainActivity::class.java).apply {
             action = "com.manutech.universalstreamplayer.PLAY_CLOUDSTREAM"
             putExtra("media_url", stream.url)
             putExtra("media_headers", headers.toString())
             putExtra("media_title", title)
+            if (drm.has("uuid")) putExtra("universal_player_drm", drm.toString())
+            if (subtitles.length() > 0) putExtra("media_subtitles", subtitles.toString())
             stream.referer?.let { putExtra("media_referer", it) }
             stream.headers["User-Agent"]?.let { putExtra("media_user_agent", it) }
             stream.headers["Cookie"]?.let { putExtra("media_cookie", it) }
