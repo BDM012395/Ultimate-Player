@@ -294,20 +294,39 @@ object ExtensionRuntime {
         val response = loadProviderResponse(provider, mediaUrl)
         val rawEpisodes = readProperty(response, "episodes") as? Iterable<*>
             ?: throw IllegalStateException("This provider result does not expose a series episode list.")
+
+        // Some CloudStream providers put artwork only on the parent LoadResponse,
+        // while others expose it on each Episode. Preserve both and use the parent
+        // artwork as a safe fallback so imported episodes are not left posterless.
+        fun firstArtwork(target: Any?, vararg propertyNames: String): String? {
+            if (target == null) return null
+            return propertyNames.asSequence()
+                .mapNotNull { property -> readProperty(target, property) as? String }
+                .map { it.trim() }
+                .firstOrNull { it.isNotEmpty() }
+        }
+
+        val seriesPoster = firstArtwork(response, "posterUrl", "imageUrl", "thumbnailUrl")
+        val seriesBackground = firstArtwork(response, "backgroundPosterUrl", "posterUrl", "imageUrl", "thumbnailUrl")
+        val seriesPosterHeaders = stringHeaders(readProperty(response, "posterHeaders"))
+
         return rawEpisodes.mapNotNull { raw ->
             if (raw == null) return@mapNotNull null
             val name = readProperty(raw, "name") as? String ?: return@mapNotNull null
             val data = readProperty(raw, "data") as? String ?: return@mapNotNull null
             if (name.isBlank() || data.isBlank()) return@mapNotNull null
+            val episodePoster = firstArtwork(raw, "posterUrl", "imageUrl", "thumbnailUrl")
+            val episodeBackground = firstArtwork(raw, "backgroundPosterUrl", "posterUrl", "imageUrl", "thumbnailUrl")
+            val episodeHeaders = stringHeaders(readProperty(raw, "posterHeaders"))
             SeriesEpisode(
                 name = name,
                 data = data,
                 season = (readProperty(raw, "season") as? Number)?.toInt(),
                 episode = (readProperty(raw, "episode") as? Number)?.toInt(),
-                posterUrl = readProperty(raw, "posterUrl") as? String,
+                posterUrl = episodePoster ?: seriesPoster ?: seriesBackground,
                 description = readProperty(raw, "description") as? String,
-                posterHeaders = stringHeaders(readProperty(raw, "posterHeaders")),
-                backgroundPosterUrl = readProperty(raw, "backgroundPosterUrl") as? String
+                posterHeaders = episodeHeaders.ifEmpty { seriesPosterHeaders },
+                backgroundPosterUrl = episodeBackground ?: seriesBackground
             )
         }.sortedWith(compareBy<SeriesEpisode> { it.season ?: Int.MAX_VALUE }.thenBy { it.episode ?: Int.MAX_VALUE }.thenBy { it.name })
     }
