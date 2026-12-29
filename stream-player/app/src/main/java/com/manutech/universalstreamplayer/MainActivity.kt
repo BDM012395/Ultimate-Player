@@ -828,10 +828,17 @@ class MainActivity : AppCompatActivity() {
                     if (raw.contains(url)) throw IllegalStateException("यह लिंक GitHub playlist में पहले से मौजूद है।")
                     raw.trimEnd() + "\\n#EXTINF:-1," + title.replace("\\n", " ") + "\\n" + url + "\\n"
                 }
-                adminSourceRequest(endpoint, key, source, updated)
+                val publishResult = adminSourceRequest(endpoint, key, source, updated)
+                val savedPath = publishResult.optString("path").ifBlank {
+                    if (source == "sports") "sports.json" else if (source == "iptv") "iptv.m3u" else "extra-iptv.m3u"
+                }
                 runOnUiThread {
-                    Toast.makeText(this, "GitHub में लिंक Add हो गया।", Toast.LENGTH_LONG).show()
-                    showGitHubCatalogItems(source)
+                    AlertDialog.Builder(this)
+                        .setTitle("GitHub में लिंक सेव हो गया")
+                        .setMessage("'$title' सफलतापूर्वक $savedPath में सेव हो गया है।")
+                        .setPositiveButton("OK") { _, _ -> showGitHubCatalogItems(source) }
+                        .setOnCancelListener { showGitHubCatalogItems(source) }
+                        .show()
                 }
             } catch (e: Exception) {
                 runOnUiThread { AlertDialog.Builder(this).setTitle("GitHub Add असफल")
