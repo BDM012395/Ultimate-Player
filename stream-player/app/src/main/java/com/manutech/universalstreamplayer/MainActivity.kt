@@ -3557,7 +3557,14 @@ class MainActivity : AppCompatActivity() {
                         val entry = JSONObject().put("id", id).put("title", episode.name)
                             .put("seriesName", series.title).put("season", season).put("episode", number)
                             .put("playbackConfigId", configId).put("enabled", true)
-                        (episode.posterUrl ?: series.posterUrl)?.takeIf { it.isNotBlank() }?.let { entry.put("posterUrl", it) }
+                        (episode.posterUrl ?: episode.backgroundPosterUrl ?: series.posterUrl ?: series.backgroundPosterUrl)
+                            ?.takeIf { it.isNotBlank() }?.let { entry.put("posterUrl", it) }
+                        val episodePosterHeaders = episode.posterHeaders.ifEmpty { series.posterHeaders }
+                        if (episodePosterHeaders.isNotEmpty()) {
+                            val posterHeaders = JSONObject()
+                            episodePosterHeaders.forEach { (name, value) -> posterHeaders.put(name, value) }
+                            entry.put("posterHeaders", posterHeaders)
+                        }
                         episode.description?.takeIf { it.isNotBlank() }?.let { entry.put("description", it) }
                         items.put(entry)
                         saved++
