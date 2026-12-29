@@ -3630,13 +3630,59 @@ class MainActivity : AppCompatActivity() {
                                     .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
                             }.toTypedArray()
                             AlertDialog.Builder(this).setTitle(item.title)
-                                .setItems(labels) { _, index -> playHomeResolvedStream(item.title, streams[index]) }
+                                .setItems(labels) { _, index ->
+                                    val selected = streams[index]
+                                    AlertDialog.Builder(this).setTitle(item.title)
+                                        .setMessage("Selected source: " + selected.sourceName + (selected.quality?.let { " · ${it}p" } ?: "") + "\nWhat would you like to do?")
+                                        .setPositiveButton("PLAY") { _, _ -> playHomeResolvedStream(item.title, selected) }
+                                        .setNeutralButton("ADD TO CATALOG") { _, _ -> addHomeMovieToCatalog(item, selected) }
+                                        .setNegativeButton("CLOSE", null).show()
+                                }
                                 .setNegativeButton("CLOSE", null).show()
                         }
                     }
                 }
             }
         }
+    }
+
+    private fun addHomeMovieToCatalog(item: ExtensionRuntime.ProviderSearchResult, stream: ExtensionRuntime.ResolvedStream) {
+        val headers = JSONObject()
+        stream.headers.forEach { (name, value) -> headers.put(name, value) }
+        stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
+        val drm = JSONObject()
+        stream.drmUuid?.let { drm.put("uuid", it) }
+        stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
+        stream.drmKid?.let { drm.put("kid", it) }
+        stream.drmKey?.let { drm.put("key", it) }
+        stream.drmKeyType?.let { drm.put("kty", it) }
+        val mime = when (stream.streamType?.uppercase()) {
+            "M3U8" -> "application/x-mpegURL"
+            "DASH" -> "application/dash+xml"
+            else -> ""
+        }
+        val playback = JSONObject().put("url", stream.url).put("headers", headers)
+            .put("drm", drm).put("mimeType", mime)
+        val prefill = JSONObject().put("title", item.title).put("category", "Movies")
+            .put("streamUrl", stream.url).put("package", "NOVA_PLAYBACK_V1:" + playback.toString())
+        item.posterUrl?.takeIf { it.isNotBlank() }?.let { prefill.put("posterUrl", it) }
+        item.plot?.takeIf { it.isNotBlank() }?.let { prefill.put("description", it) }
+        item.year?.takeIf { it.isNotBlank() }?.let { prefill.put("year", it) }
+        loadAdminCatalogForMovie(prefill)
+    }
+
+    private fun loadAdminCatalogForMovie(prefill: JSONObject) {
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) {
+            AlertDialog.Builder(this).setTitle("Admin login required")
+                .setMessage("Movie को Cloudflare Movies Catalog में जोड़ने के लिए पहले Admin login करें।")
+                .setPositiveButton("OPEN ADMIN LOGIN") { _, _ -> showCatalogAdmin() }
+                .setNegativeButton("CLOSE", null).show()
+            return
+        }
+        loadAdminCatalog(endpoint, key, prefill)
     }
 
     private fun resolveHomeProviderEpisode(title: String, providerName: String, episodeData: String) {
