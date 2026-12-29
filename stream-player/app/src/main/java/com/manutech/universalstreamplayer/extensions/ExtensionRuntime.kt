@@ -166,6 +166,10 @@ object ExtensionRuntime {
             file.isFile && file.extension.equals("cs3", ignoreCase = true)
         }?.sortedBy { it.name } ?: return emptyList()
         val loadedNow = mutableListOf<LoadedExtension>()
+        // Bound the complete startup pass, not only each individual provider.
+        // A large or unhealthy extension set must never keep CloudStream on its
+        // loading screen for 20 seconds per installed package.
+        val loadDeadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
 
         packages.forEach { packageFile ->
             val hashFile = File(directory, packageFile.name + ".sha256")
@@ -179,9 +183,14 @@ object ExtensionRuntime {
                 val task = FutureTask<LoadedExtension> {
                     load(context.applicationContext, file, hash.readText().trim())
                 }
+                val remainingNanos = loadDeadlineNanos - System.nanoTime()
+                if (remainingNanos <= 0L) {
+                    android.util.Log.w("ExtensionRuntime", "Skipping provider after overall startup deadline: " + file.name)
+                    return null
+                }
                 Thread(task, "provider-load-" + file.name).apply { isDaemon = true }.start()
                 return try {
-                    task.get(20, TimeUnit.SECONDS)
+                    task.get(minOf(TimeUnit.SECONDS.toNanos(20), remainingNanos), TimeUnit.NANOSECONDS)
                 } catch (error: java.util.concurrent.TimeoutException) {
                     task.cancel(true)
                     android.util.Log.e("ExtensionRuntime", "Timed out loading installed provider " + file.name, error)
