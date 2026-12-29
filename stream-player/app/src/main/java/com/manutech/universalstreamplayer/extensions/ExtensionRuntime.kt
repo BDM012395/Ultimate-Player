@@ -248,7 +248,9 @@ object ExtensionRuntime {
         // Use the paginated API entry point: its upstream default delegates to
         // search(query), while providers may override only search(query, page).
         val method = findSuspendMethod(provider, "search", 2)
-        val response = invokeSuspend(provider, method, arrayOf(query, 1))
+        val response = kotlinx.coroutines.withTimeout(providerTimeoutMs(provider, "searchTimeoutMs")) {
+            invokeSuspend(provider, method, arrayOf(query, 1))
+        }
         val result = (readProperty(response ?: return emptyList(), "items") as? Iterable<*>)
             ?: (response as? Iterable<*>)
             ?: return emptyList()
@@ -284,8 +286,10 @@ object ExtensionRuntime {
     suspend fun loadSeriesEpisodes(providerName: String, mediaUrl: String): List<SeriesEpisode> {
         val provider = findProvider(providerName)
         val loadMethod = findSuspendMethod(provider, "load", 1)
-        val response = invokeSuspend(provider, loadMethod, arrayOf(mediaUrl))
-            ?: throw IllegalStateException("Provider could not load this title.")
+        require(!isInvalidProviderData(mediaUrl)) { "Invalid provider URL." }
+        val response = kotlinx.coroutines.withTimeout(providerTimeoutMs(provider, "loadTimeoutMs")) {
+            invokeSuspend(provider, loadMethod, arrayOf(mediaUrl))
+        } ?: throw IllegalStateException("Provider could not load this title.")
         val rawEpisodes = readProperty(response, "episodes") as? Iterable<*>
             ?: throw IllegalStateException("This provider result does not expose a series episode list.")
         return rawEpisodes.mapNotNull { raw ->
@@ -307,8 +311,10 @@ object ExtensionRuntime {
     suspend fun resolve(providerName: String, mediaUrl: String): List<ResolvedStream> {
         val provider = findProvider(providerName)
         val loadMethod = findSuspendMethod(provider, "load", 1)
-        val loadResponse = invokeSuspend(provider, loadMethod, arrayOf(mediaUrl))
-            ?: throw IllegalStateException("Provider could not load this title.")
+        require(!isInvalidProviderData(mediaUrl)) { "Invalid provider URL." }
+        val loadResponse = kotlinx.coroutines.withTimeout(providerTimeoutMs(provider, "loadTimeoutMs")) {
+            invokeSuspend(provider, loadMethod, arrayOf(mediaUrl))
+        } ?: throw IllegalStateException("Provider could not load this title.")
         val dataUrl = readProperty(loadResponse, "dataUrl") as? String
             ?: throw IllegalStateException("Provider returned no playback data.")
         return resolveDataUrl(providerName, dataUrl)
@@ -376,7 +382,10 @@ object ExtensionRuntime {
             Unit
         }
         val method = findSuspendMethod(provider, "loadLinks", 4)
-        invokeSuspend(provider, method, arrayOf(dataUrl, false, subtitleCallback, linkCallback))
+        if (isInvalidProviderData(dataUrl)) return emptyList()
+        kotlinx.coroutines.withTimeout(providerTimeoutMs(provider, "loadLinksTimeoutMs")) {
+            invokeSuspend(provider, method, arrayOf(dataUrl, false, subtitleCallback, linkCallback))
+        }
         val resolvedSubtitles = subtitles.toList()
         return links.map { it.copy(subtitles = resolvedSubtitles) }
     }
@@ -424,6 +433,14 @@ object ExtensionRuntime {
         (value as? Map<*, *>)?.mapNotNull { (key, item) ->
             if (key is String && item is String) key to item else null
         }?.toMap() ?: emptyMap()
+
+    private fun providerTimeoutMs(provider: Any, property: String): Long {
+        val requested = (readProperty(provider, property) as? Number)?.toLong()
+        return (requested ?: 120_000L).coerceIn(5_000L, 480_000L)
+    }
+
+    private fun isInvalidProviderData(data: String): Boolean =
+        data.isEmpty() || data == "[]" || data == "about:blank"
 
     /**
      * Match CloudStream's homepage timeout contract: 120s default, provider override,
