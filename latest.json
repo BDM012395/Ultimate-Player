@@ -1,7 +1,7 @@
 {
-  "version": "0.9.4",
-  "versionCode": 45,
+  "version": "0.9.5",
+  "versionCode": 46,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.4/Universal-Player.apk",
-  "releaseNotes": "CloudStream-style coroutine homepage execution: provider-specific timeouts, concurrent category loading by default, sequential loading when declared, and isolated category failures."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.5/Universal-Player.apk",
+  "releaseNotes": "CloudStream provider runtime compatibility improvements: cancellation-aware suspend calls, provider-specific timeouts, URL normalization, load response caching, homepage request throttling, quick search support, and independent provider pagination."
 }
