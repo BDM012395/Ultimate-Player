@@ -1,7 +1,7 @@
 {
-  "version": "0.9.6",
-  "versionCode": 47,
+  "version": "0.9.7",
+  "versionCode": 48,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.6/Universal-Player.apk",
-  "releaseNotes": "Provider Browse All and automatic catalog loading: selected providers now load their homepage/catalog without a keyword; keyword search remains available. CloudStream runtime compatibility improvements: cancellation-aware suspend calls, provider-specific timeouts, URL normalization, load response caching, homepage request throttling, quick search support, and independent provider pagination."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.7/Universal-Player.apk",
+  "releaseNotes": "Series episode import: open series to list episodes, resolve one episode or bulk-resolve all available episodes, and save resolved episodes to the Cloudflare Admin Media Catalog in one publish. Provider Browse All and keyword search remain available."
 }
