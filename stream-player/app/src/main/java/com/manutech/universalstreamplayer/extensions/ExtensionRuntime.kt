@@ -16,12 +16,8 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
-import kotlin.coroutines.EmptyCoroutineContext
-import kotlin.coroutines.startCoroutine
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.FutureTask
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
 import org.json.JSONObject
 
@@ -460,15 +456,37 @@ object ExtensionRuntime {
     }
 
     /** Emits each completed category immediately; callback order follows completion order. */
+    /**
+     * Executes provider homepage requests with CloudStream's coroutine semantics:
+     * provider-specific timeout, bounded timeout range, concurrent category requests
+     * by default, and sequential requests/delay when declared by the provider.
+     */
+    fun homepageTimeoutMs(providerName: String): Long {
+        return try {
+            val provider = findProvider(providerName)
+            val requested = (readProperty(provider, "getMainPageTimeoutMs") as? Number)?.toLong()
+            (requested ?: 120_000L).coerceIn(5_000L, 480_000L)
+        } catch (error: Throwable) {
+            android.util.Log.w("ExtensionRuntime", "Could not read homepage timeout for " + providerName, error)
+            120_000L
+        }
+    }
+
+    suspend fun getMainPage(providerName: String, page: Int): List<HomePageSection> {
+        val sections = mutableListOf<HomePageSection>()
+        getMainPageProgressive(providerName, page) { sections.add(it) }
+        return sections
+    }
+
     fun getMainPageProgressive(
         providerName: String,
         page: Int,
         onSection: (HomePageSection) -> Unit
-    ): Boolean {
+    ): Boolean = kotlinx.coroutines.runBlocking {
         require(page >= 1) { "Homepage page numbers start at 1." }
         val provider = findProvider(providerName)
         val entries = (readProperty(provider, "mainPage") as? Iterable<*>)?.filterNotNull().orEmpty()
-        if (entries.isEmpty()) return false
+        if (entries.isEmpty()) return@runBlocking false
         val method = findSuspendMethod(provider, "getMainPage", 2)
         val requestClass = Class.forName("com.lagradost.cloudstream3.MainPageRequest", true, provider.javaClass.classLoader)
         val constructor = requestClass.constructors.firstOrNull { it.parameterCount == 3 }
@@ -476,8 +494,7 @@ object ExtensionRuntime {
         val sequential = readProperty(provider, "sequentialMainPage") as? Boolean ?: false
         val delayMs = (readProperty(provider, "sequentialMainPageDelay") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
 
-        fun fetch(entry: Any): List<HomePageSection> = runSuspendBlocking {
-            suspend fun fetchSuspending(): List<HomePageSection> {
+        suspend fun fetch(entry: Any): List<HomePageSection> {
             val name = readProperty(entry, "name") as? String ?: return emptyList()
             val data = readProperty(entry, "data") as? String ?: return emptyList()
             if (name.isBlank() || data.isBlank()) return emptyList()
@@ -489,15 +506,10 @@ object ExtensionRuntime {
             return responseItems.mapNotNull { pageList ->
                 if (pageList == null) return@mapNotNull null
                 val sectionName = (readProperty(pageList, "name") as? String).orEmpty().ifBlank { name }
-                // The provider's MainPageRequest is the authoritative category layout hint.
-                // Some CloudStream providers return MainPageList with its default false flag
-                // even when the request was explicitly horizontal; do not let that default
-                // silently turn poster rails into full-width vertical cards.
                 val responseHorizontal =
                     (readProperty(pageList, "isHorizontalImages") as? Boolean)
                         ?: (readProperty(pageList, "horizontalImages") as? Boolean)
                         ?: false
-                val sectionHorizontal = horizontal || responseHorizontal
                 val items = (readProperty(pageList, "list") as? Iterable<*>)?.mapNotNull { item ->
                     if (item == null) return@mapNotNull null
                     val title = readProperty(item, "name") as? String ?: return@mapNotNull null
@@ -513,56 +525,54 @@ object ExtensionRuntime {
                         year = readProperty(item, "year")?.toString(),
                         quality = readProperty(item, "quality")?.toString(),
                         plot = readProperty(item, "plot") as? String,
-                        horizontalImages = sectionHorizontal
+                        horizontalImages = horizontal || responseHorizontal
                     )
                 }.orEmpty()
                 HomePageSection(providerName, sectionName, items, hasNext)
             }
-            }
-            fetchSuspending()
         }
 
-        if (sequential) {
-            entries.forEachIndexed { index, entry ->
-                runCatching { fetch(entry).forEach(onSection) }
-                    .onFailure {
-                        val category = (runCatching { readProperty(entry, "name") as? String }.getOrNull()).orEmpty().ifBlank { "unnamed" }
-                        android.util.Log.w("ExtensionRuntime", "Homepage category failed: provider=$providerName category=$category cause=${it.javaClass.simpleName}: ${it.message}", it)
+        kotlinx.coroutines.withTimeout(homepageTimeoutMs(providerName)) {
+            if (sequential) {
+                entries.forEachIndexed { index, entry ->
+                    try {
+                        fetch(entry).forEach(onSection)
+                    } catch (error: Throwable) {
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        val category = (runCatching { readProperty(entry, "name") as? String }.getOrNull())
+                            .orEmpty().ifBlank { "unnamed" }
+                        android.util.Log.w("ExtensionRuntime",
+                            "Homepage category failed: provider=$providerName category=$category cause=${error.javaClass.simpleName}: ${error.message}", error)
                     }
-                if (delayMs > 0 && index < entries.lastIndex) Thread.sleep(delayMs.coerceAtMost(5000L))
-            }
-            return true
-        }
-
-        // CloudStream providers default to concurrent homepage-category requests.
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(entries.size, 4).coerceAtLeast(1))
-        val completion = java.util.concurrent.ExecutorCompletionService<List<HomePageSection>>(pool)
-        return try {
-            entries.forEach { entry -> completion.submit { fetch(entry) } }
-            repeat(entries.size) {
-                runCatching { completion.take().get().forEach(onSection) }
-                    .onFailure {
-                        android.util.Log.w("ExtensionRuntime", "Homepage category request failed: provider=$providerName cause=${it.javaClass.simpleName}: ${it.message}", it)
+                    if (delayMs > 0 && index < entries.lastIndex) kotlinx.coroutines.delay(delayMs)
+                }
+            } else {
+                kotlinx.coroutines.supervisorScope {
+                    val completed = kotlinx.coroutines.channels.Channel<Pair<Any, Result<List<HomePageSection>>>>(
+                        kotlinx.coroutines.channels.Channel.UNLIMITED
+                    )
+                    entries.forEach { entry ->
+                        kotlinx.coroutines.launch {
+                            val result = runCatching { fetch(entry) }
+                            completed.send(entry to result)
+                        }
                     }
+                    repeat(entries.size) {
+                        val (entry, result) = completed.receive()
+                        result.fold(
+                            onSuccess = { sections -> sections.forEach(onSection) },
+                            onFailure = { error ->
+                                if (error is kotlinx.coroutines.CancellationException) throw error
+                                android.util.Log.w("ExtensionRuntime",
+                                    "Homepage category failed: provider=$providerName category=${runCatching { readProperty(entry, "name") as? String }.getOrNull()} cause=${error.javaClass.simpleName}: ${error.message}", error)
+                            }
+                        )
+                    }
+                    completed.close()
+                }
             }
-            true
-        } finally {
-            pool.shutdownNow()
         }
-    }
-
-    private fun <T> runSuspendBlocking(block: suspend () -> T): T {
-        val latch = CountDownLatch(1)
-        val result = AtomicReference<Result<T>>()
-        block.startCoroutine(object : Continuation<T> {
-            override val context = EmptyCoroutineContext
-            override fun resumeWith(value: Result<T>) {
-                result.set(value)
-                latch.countDown()
-            }
-        })
-        if (!latch.await(25, TimeUnit.SECONDS)) throw java.util.concurrent.TimeoutException("Provider homepage category timed out.")
-        return result.get().getOrThrow()
+        true
     }
 
     private fun initializeProviderRegistry(context: Context) {
