@@ -4218,8 +4218,42 @@ class MainActivity : AppCompatActivity() {
         }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
         if (seriesName == null) {
             val names = groups.keys.toList()
-            if (names.isEmpty()) { AlertDialog.Builder(this).setTitle("SERIES").setMessage("अभी कोई Series उपलब्ध नहीं है।").setPositiveButton("CLOSE", null).show(); return }
-            AlertDialog.Builder(this).setTitle("SERIES FOLDERS").setItems(names.toTypedArray()) { _, i -> showSeriesFolderBrowser(names[i]) }.setNegativeButton("CLOSE", null).show()
+            if (names.isEmpty()) {
+                AlertDialog.Builder(this).setTitle("SERIES").setMessage("अभी कोई Series उपलब्ध नहीं है।").setPositiveButton("CLOSE", null).show()
+                return
+            }
+            // Render artwork stored on imported episode rows; text-only folder rows hid it.
+            val dialog = Dialog(this)
+            val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(10)); setBackgroundColor(0xFF101722.toInt()) }
+            root.addView(TextView(this).apply { text = "SERIES"; textSize = 19f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt()); setPadding(dp(4), dp(4), dp(4), dp(12)) })
+            val scroll = ScrollView(this)
+            val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            names.forEach { name ->
+                val entries = groups[name].orEmpty()
+                val artwork = entries.firstOrNull { it.posterUrl.isNotBlank() }
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(8), dp(10), dp(8)); setBackgroundColor(0xFF202B3A.toInt()); isClickable = true; isFocusable = true }
+                val poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF303846.toInt()); contentDescription = "$name poster" }
+                row.addView(poster, LinearLayout.LayoutParams(dp(68), dp(96)))
+                artwork?.let { art ->
+                    val headers = Headers.Builder().apply { art.posterHeaders.forEach { (key, value) -> add(key, value) } }.build()
+                    poster.load(art.posterUrl) { headers(headers); crossfade(true); placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt())); error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt())) }
+                }
+                val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(6), 0) }
+                details.addView(TextView(this).apply { text = name; textSize = 15f; maxLines = 2; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt()) })
+                val seasonCount = entries.map { it.seasonName.ifBlank { "Season " + it.season.ifBlank { "1" } } }.distinct().size
+                details.addView(TextView(this).apply { text = "$seasonCount season(s)  ·  ${entries.size} episode(s)"; textSize = 11f; setTextColor(0xFFB8C4D3.toInt()); setPadding(0, dp(5), 0, 0) })
+                row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(TextView(this).apply { text = "›"; textSize = 26f; setTextColor(0xFFB8C4D3.toInt()) })
+                row.setOnClickListener { dialog.dismiss(); showSeriesFolderBrowser(name) }
+                list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            }
+            scroll.addView(list)
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(Button(this).apply { text = "CLOSE"; setOnClickListener { dialog.dismiss() } })
+            dialog.setContentView(root)
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.show()
+            dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94f).toInt(), (resources.displayMetrics.heightPixels * 0.86f).toInt())
             return
         }
         val selected = groups[seriesName].orEmpty()
