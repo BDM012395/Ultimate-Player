@@ -165,7 +165,7 @@ export default {
         return json({ok:true,id,encrypted:true});
       } catch(error) { return json({error:String(error.message||error)},400); }
     }
-    const sourceMatch=path.match(/^\\/v1\\/admin\\/source\\/(sports|iptv|extra-iptv)$/);
+    const sourceMatch = /^\/v1\/admin\/source\/(sports|iptv|extra-iptv)$/.exec(path);
     if(sourceMatch && ["GET","PUT"].includes(request.method)) {
       if(!env.ADMIN_API_KEY || !env.GITHUB_TOKEN) return json({error:"Worker secrets are not configured."},503);
       if(!authorized(request,env)) return json({error:"Unauthorized"},401);
