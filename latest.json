@@ -3,5 +3,5 @@
   "versionCode": 53,
   "packageName": "com.manutech.universalplayer.clone",
   "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.12/Universal-Player.apk",
-  "releaseNotes": "Improve CloudStream poster handling for movies and series episodes. Episode artwork is read from poster, image, or thumbnail metadata, with parent-series artwork as fallback and image request headers preserved. Package and NOVA stable signing identity unchanged."
+  "releaseNotes": "What's New in v0.9.12:\\n• Improved CloudStream movie and series poster metadata handling.\\n• Preserved poster request headers and added episode-to-series artwork fallback.\\n• Added Series → Season → Episode folder-style browsing for imported series.\\n• Saved series, season, and episode metadata for organised navigation.\\nPackage name and NOVA stable signing identity remain unchanged."
 }
