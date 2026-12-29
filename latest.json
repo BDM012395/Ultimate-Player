@@ -1,7 +1,7 @@
 {
-  "version": "0.9.2",
-  "versionCode": 43,
+  "version": "0.9.3",
+  "versionCode": 44,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.2/Universal-Player.apk",
-  "releaseNotes": "Ultimate Player 0.9.2: Home categories are stacked vertically with horizontally swipeable content rails inside every category."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.3/Universal-Player.apk",
+  "releaseNotes": "Provider Home Feed resilience: adaptive timeout for providers that explicitly load homepage categories sequentially, more precise per-category failure diagnostics, and unchanged independent provider loading."
 }

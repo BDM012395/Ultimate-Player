@@ -429,6 +429,26 @@ object ExtensionRuntime {
         }?.toMap() ?: emptyMap()
 
     /**
+     * Sequential providers may legitimately need one timeout window per declared category.
+     * Keep the normal provider deadline short, but don't cut off a provider that explicitly
+     * requests sequential homepage loading and has several categories.
+     */
+    fun homepageTimeoutMs(providerName: String): Long {
+        return try {
+            val provider = findProvider(providerName)
+            val entries = (readProperty(provider, "mainPage") as? Iterable<*>)?.count() ?: 0
+            val sequential = readProperty(provider, "sequentialMainPage") as? Boolean ?: false
+            if (!sequential || entries <= 1) 35_000L
+            else (10_000L + entries.coerceAtMost(4) * 25_000L +
+                ((readProperty(provider, "sequentialMainPageDelay") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L)
+                    .coerceAtMost(5_000L) * (entries - 1).coerceAtMost(3)).coerceAtMost(120_000L)
+        } catch (error: Throwable) {
+            android.util.Log.w("ExtensionRuntime", "Could not determine homepage timeout for " + providerName, error)
+            35_000L
+        }
+    }
+
+    /**
      * Calls CloudStream's real MainAPI.getMainPage(page, MainPageRequest)
      * for every homepage category declared by the provider. Search is deliberately
      * not used as a fallback: providers without a homepage simply return no sections.
@@ -505,7 +525,10 @@ object ExtensionRuntime {
         if (sequential) {
             entries.forEachIndexed { index, entry ->
                 runCatching { fetch(entry).forEach(onSection) }
-                    .onFailure { android.util.Log.w("ExtensionRuntime", "Homepage category failed for $providerName", it) }
+                    .onFailure {
+                        val category = (runCatching { readProperty(entry, "name") as? String }.getOrNull()).orEmpty().ifBlank { "unnamed" }
+                        android.util.Log.w("ExtensionRuntime", "Homepage category failed: provider=$providerName category=$category cause=${it.javaClass.simpleName}: ${it.message}", it)
+                    }
                 if (delayMs > 0 && index < entries.lastIndex) Thread.sleep(delayMs.coerceAtMost(5000L))
             }
             return true
@@ -518,7 +541,9 @@ object ExtensionRuntime {
             entries.forEach { entry -> completion.submit { fetch(entry) } }
             repeat(entries.size) {
                 runCatching { completion.take().get().forEach(onSection) }
-                    .onFailure { android.util.Log.w("ExtensionRuntime", "Homepage category failed for $providerName", it) }
+                    .onFailure {
+                        android.util.Log.w("ExtensionRuntime", "Homepage category request failed: provider=$providerName cause=${it.javaClass.simpleName}: ${it.message}", it)
+                    }
             }
             true
         } finally {
