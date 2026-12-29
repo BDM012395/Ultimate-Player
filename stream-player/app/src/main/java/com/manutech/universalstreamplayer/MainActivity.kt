@@ -3555,7 +3555,9 @@ class MainActivity : AppCompatActivity() {
                             .replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(100)
                         if (!existing.add(id)) throw IllegalStateException("Duplicate episode ID")
                         val entry = JSONObject().put("id", id).put("title", episode.name)
-                            .put("seriesName", series.title).put("season", season).put("episode", number)
+                            .put("seriesName", series.title).put("season", season)
+                            .put("seasonName", "Season " + season).put("episode", number)
+                            .put("episodeNumber", number).put("episodeTitle", episode.name)
                             .put("playbackConfigId", configId).put("enabled", true)
                         (episode.posterUrl?.takeIf { it.isNotBlank() }
                             ?: episode.backgroundPosterUrl?.takeIf { it.isNotBlank() }
@@ -3943,7 +3945,9 @@ class MainActivity : AppCompatActivity() {
         val playbackValue: String = streamUrl,
         val isPlaylist: Boolean = false,
         val playbackConfigId: String = "",
-        val posterHeaders: Map<String, String> = emptyMap()
+        val posterHeaders: Map<String, String> = emptyMap(),
+        val seriesName: String = "",
+        val seasonName: String = ""
     )
 
     private val remoteMediaEntries = mutableListOf<RemoteMediaEntry>()
@@ -4047,7 +4051,9 @@ class MainActivity : AppCompatActivity() {
                             mediaPlaybackValue(item, streamUrl),
                             item.optBoolean("playlist", false),
                             playbackConfigId,
-                            posterHeaders = jsonObjectStringMap(item.optJSONObject("posterHeaders"))
+                            posterHeaders = jsonObjectStringMap(item.optJSONObject("posterHeaders")),
+                            seriesName = item.optString("seriesName").trim(),
+                            seasonName = item.optString("seasonName").trim()
                         ))
                     }
                 }
@@ -4108,7 +4114,9 @@ class MainActivity : AppCompatActivity() {
                         item.optString("season"), item.optString("episode"), item.optString("episodeTitle"),
                         item.optString("genre"), item.optString("director"), item.optString("cast"), item.optString("language"),
                         mediaPlaybackValue(item, stream), item.optBoolean("playlist", false), playbackConfigId,
-                        posterHeaders = jsonObjectStringMap(item.optJSONObject("posterHeaders"))
+                        posterHeaders = jsonObjectStringMap(item.optJSONObject("posterHeaders")),
+                        seriesName = item.optString("seriesName").trim(),
+                        seasonName = item.optString("seasonName").trim()
                     ))
                 }
             }
@@ -4199,7 +4207,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showSeriesFolderBrowser(seriesName: String? = null, seasonName: String? = null) {
+        val hiddenPrefs = getSharedPreferences("catalog_hidden_entries", MODE_PRIVATE)
+        val hiddenIds = hiddenPrefs.getStringSet("remote_ids", emptySet()).orEmpty()
+        val hiddenUris = hiddenPrefs.getStringSet("hidden_uris", emptySet()).orEmpty()
+        val episodes = remoteMediaEntries.filter { it.category == "Series" }
+            .filterNot { it.id in hiddenIds || it.playbackValue in hiddenUris }
+        val groups = episodes.groupBy { entry ->
+            entry.seriesName.ifBlank { entry.title.substringBefore(" - S").substringBefore(" S").ifBlank { entry.title } }
+        }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        if (seriesName == null) {
+            val names = groups.keys.toList()
+            if (names.isEmpty()) { AlertDialog.Builder(this).setTitle("SERIES").setMessage("अभी कोई Series उपलब्ध नहीं है।").setPositiveButton("CLOSE", null).show(); return }
+            AlertDialog.Builder(this).setTitle("SERIES FOLDERS").setItems(names.toTypedArray()) { _, i -> showSeriesFolderBrowser(names[i]) }.setNegativeButton("CLOSE", null).show()
+            return
+        }
+        val selected = groups[seriesName].orEmpty()
+        val seasons = selected.groupBy { it.seasonName.ifBlank { "Season " + it.season.ifBlank { "1" } } }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        if (seasonName == null) {
+            val names = seasons.keys.toList()
+            AlertDialog.Builder(this).setTitle(seriesName).setItems(names.toTypedArray()) { _, i -> showSeriesFolderBrowser(seriesName, names[i]) }.setNegativeButton("BACK") { _, _ -> showSeriesFolderBrowser() }.show()
+            return
+        }
+        val list = seasons[seasonName].orEmpty().sortedWith(compareBy<RemoteMediaEntry> { it.episode.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() })
+        val labels = list.map { "Episode " + it.episode.ifBlank { "—" } + "  ·  " + it.title }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("$seriesName  /  $seasonName").setItems(labels) { _, i -> showRemoteMediaDetails(list[i]) }.setNegativeButton("BACK") { _, _ -> showSeriesFolderBrowser(seriesName) }.setPositiveButton("CLOSE", null).show()
+    }
+
     private fun showRemoteMediaGrid(category: String) {
+        if (category == "Series") { showSeriesFolderBrowser(); return }
         val catalogEntries = remoteMediaEntries.filter { it.category == category }
         // Merge the legacy online Live Sports playlist into the single Live TV & Sports destination.
         // Catalog-backed sports are already present above, so exclude their mirror library rows.
