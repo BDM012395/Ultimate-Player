@@ -15,7 +15,7 @@ import java.util.zip.ZipFile
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.FutureTask
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
@@ -581,14 +581,20 @@ object ExtensionRuntime {
     }
 
     private suspend fun invokeSuspend(target: Any, method: Method, arguments: Array<Any?>): Any? {
-        return suspendCoroutine { continuation: Continuation<Any?> ->
+        // Preserve the caller's Job in the Continuation passed into the provider.
+        // CloudStream providers frequently suspend inside network calls; a plain
+        // suspendCoroutine bridge drops prompt cancellation and can leave timed-out
+        // category requests running after the Home Feed has already failed.
+        return suspendCancellableCoroutine { continuation ->
             try {
                 val result = method.invoke(target, *(arguments + continuation))
-                if (result !== COROUTINE_SUSPENDED) continuation.resume(result)
+                if (result !== COROUTINE_SUSPENDED && continuation.isActive) {
+                    continuation.resume(result)
+                }
             } catch (error: InvocationTargetException) {
-                continuation.resumeWithException(error.targetException)
+                if (continuation.isActive) continuation.resumeWithException(error.targetException)
             } catch (error: Throwable) {
-                continuation.resumeWithException(error)
+                if (continuation.isActive) continuation.resumeWithException(error)
             }
         }
     }
