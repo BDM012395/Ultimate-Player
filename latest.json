@@ -1,7 +1,7 @@
 {
-  "version": "0.9.5",
-  "versionCode": 46,
+  "version": "0.9.6",
+  "versionCode": 47,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.5/Universal-Player.apk",
-  "releaseNotes": "CloudStream provider runtime compatibility improvements: cancellation-aware suspend calls, provider-specific timeouts, URL normalization, load response caching, homepage request throttling, quick search support, and independent provider pagination."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.6/Universal-Player.apk",
+  "releaseNotes": "Provider Browse All and automatic catalog loading: selected providers now load their homepage/catalog without a keyword; keyword search remains available. CloudStream runtime compatibility improvements: cancellation-aware suspend calls, provider-specific timeouts, URL normalization, load response caching, homepage request throttling, quick search support, and independent provider pagination."
 }
