@@ -2892,7 +2892,7 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(0xFFFFFFFF.toInt())
                     setPadding(dp(3), dp(6), dp(3), dp(2))
                 })
-                val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                val imageUrl = item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() }
                 if (!imageUrl.isNullOrBlank()) {
                     val requestHeaders = Headers.Builder().apply {
                         item.posterHeaders.forEach { (key, value) -> add(key, value) }
@@ -3081,7 +3081,7 @@ class MainActivity : AppCompatActivity() {
                                         setTextColor(0xFFFFFFFF.toInt())
                                         setPadding(dp(2), dp(6), dp(2), dp(2))
                                     }, LinearLayout.LayoutParams(tileWidth - dp(10), -2))
-                                    val imageUrl = item.posterUrl ?: item.backgroundPosterUrl
+                                    val imageUrl = item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() }
                                     if (!imageUrl.isNullOrBlank()) {
                                         val requestHeaders = Headers.Builder().apply {
                                             item.posterHeaders.forEach { (key, value) -> add(key, value) }
@@ -3309,7 +3309,7 @@ class MainActivity : AppCompatActivity() {
                                             setPadding(0, dp(5), 0, 0)
                                         })
                                         resultCard.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-                                        (item.posterUrl ?: item.backgroundPosterUrl)?.takeIf { it.isNotBlank() }?.let { imageUrl ->
+                                        (item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() })?.let { imageUrl ->
                                             val searchHeaders = Headers.Builder().apply {
                                                 item.posterHeaders.forEach { (key, value) -> add(key, value) }
                                             }.build()
@@ -3557,8 +3557,11 @@ class MainActivity : AppCompatActivity() {
                         val entry = JSONObject().put("id", id).put("title", episode.name)
                             .put("seriesName", series.title).put("season", season).put("episode", number)
                             .put("playbackConfigId", configId).put("enabled", true)
-                        (episode.posterUrl ?: episode.backgroundPosterUrl ?: series.posterUrl ?: series.backgroundPosterUrl)
-                            ?.takeIf { it.isNotBlank() }?.let { entry.put("posterUrl", it) }
+                        (episode.posterUrl?.takeIf { it.isNotBlank() }
+                            ?: episode.backgroundPosterUrl?.takeIf { it.isNotBlank() }
+                            ?: series.posterUrl?.takeIf { it.isNotBlank() }
+                            ?: series.backgroundPosterUrl?.takeIf { it.isNotBlank() })
+                            ?.let { entry.put("posterUrl", it) }
                         val episodePosterHeaders = episode.posterHeaders.ifEmpty { series.posterHeaders }
                         if (episodePosterHeaders.isNotEmpty()) {
                             val posterHeaders = JSONObject()
@@ -3679,7 +3682,8 @@ class MainActivity : AppCompatActivity() {
             .put("drm", drm).put("mimeType", mime)
         val prefill = JSONObject().put("title", item.title).put("category", "Movies")
             .put("streamUrl", stream.url).put("package", "NOVA_PLAYBACK_V1:" + playback.toString())
-        (item.posterUrl ?: item.backgroundPosterUrl)?.takeIf { it.isNotBlank() }?.let { prefill.put("posterUrl", it) }
+        (item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() })
+            ?.let { prefill.put("posterUrl", it) }
         if (item.posterHeaders.isNotEmpty()) {
             val posterHeaders = JSONObject()
             item.posterHeaders.forEach { (name, value) -> posterHeaders.put(name, value) }
