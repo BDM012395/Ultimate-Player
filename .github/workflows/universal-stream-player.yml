@@ -97,7 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           APK="stream-player/app/build/outputs/apk/release/app-release.apk"
-          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           if [[ -n "${NOVA_KEYSTORE_PATH:-}" && -n "${NOVA_KEYSTORE_PASSWORD:-}" && -n "${NOVA_KEY_ALIAS:-}" && -n "${NOVA_KEY_PASSWORD:-}" ]]; then
             "$APKSIGNER" sign --ks "$NOVA_KEYSTORE_PATH" --ks-key-alias "$NOVA_KEY_ALIAS" --ks-pass "pass:$NOVA_KEYSTORE_PASSWORD" --key-pass "pass:$NOVA_KEY_PASSWORD" --out "$RUNNER_TEMP/Universal-Player-signed.apk" "$APK"
             mv "$RUNNER_TEMP/Universal-Player-signed.apk" "$APK"

@@ -1,7 +1,7 @@
 {
-  "version": "0.8.8",
-  "versionCode": 39,
+  "version": "0.8.9",
+  "versionCode": 40,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.8/Universal-Player.apk",
-  "releaseNotes": "Ultimate Player 0.8.8: selecting a CloudStream provider immediately opens its homepage browse categories without requiring a search term. Search remains optional."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.8.9/Universal-Player.apk",
+  "releaseNotes": "Ultimate Player 0.8.9: Movie/Series stream resolution selection and playback handoff to the built-in Media3 player."
 }
