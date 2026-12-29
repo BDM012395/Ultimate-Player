@@ -389,6 +389,15 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingVideoIntent(incoming: android.content.Intent?) {
         if (incoming == null) return
         if (incoming.action == "com.manutech.universalstreamplayer.ADD_TO_CATALOG") {
+            val batchText = incoming.getStringExtra("admin_catalog_batch")
+            if (!batchText.isNullOrBlank()) {
+                val batch = runCatching { JSONArray(batchText) }.getOrElse {
+                    AlertDialog.Builder(this).setTitle("Bulk catalog handoff failed").setMessage(it.message ?: "Invalid episode batch.").setPositiveButton("OK", null).show()
+                    return
+                }
+                importSeriesEpisodeBatch(batch, incoming.getStringExtra("admin_catalog_batch_failures").orEmpty())
+                return
+            }
             val prefill = runCatching { JSONObject(incoming.getStringExtra("admin_catalog_prefill") ?: "{}") }.getOrElse {
                 AlertDialog.Builder(this).setTitle("Catalog handoff failed").setMessage(it.message ?: "Invalid catalog data.").setPositiveButton("OK", null).show()
                 return
@@ -806,6 +815,79 @@ class MainActivity : AppCompatActivity() {
     // Owner-only catalog editor. The admin endpoint and key are entered at runtime;
     // no privileged credentials are bundled in the APK.
     private data class AdminCatalogItem(val categoryId: String, val data: JSONObject)
+
+    private fun importSeriesEpisodeBatch(batch: JSONArray, failures: String) {
+        if (batch.length() == 0) {
+            AlertDialog.Builder(this).setTitle("No episodes to import").setMessage(failures.ifBlank { "No playable episode links were resolved." }).setPositiveButton("OK", null).show()
+            return
+        }
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) {
+            AlertDialog.Builder(this).setTitle("Admin login required")
+                .setMessage("पहले Admin Catalog में लॉगिन करें। उसके बाद series के Import All Episodes बटन को दोबारा दबाएँ।")
+                .setPositiveButton("OPEN ADMIN LOGIN") { _, _ -> showCatalogAdmin() }.setNegativeButton("CLOSE", null).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Bulk import episodes")
+            .setMessage("${batch.length()} resolved episode(s) will be saved to the Series category and published to the Cloudflare Admin Catalog. Continue?")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("IMPORT & PUBLISH") { _, _ ->
+                Toast.makeText(this, "Importing ${batch.length()} episodes…", Toast.LENGTH_LONG).show()
+                Thread {
+                    try {
+                        val response = adminRequest(endpoint, key, "GET")
+                        val catalog = response.optJSONObject("catalog") ?: throw IllegalStateException("Worker returned no catalog.")
+                        val categories = catalog.optJSONArray("categories") ?: throw IllegalStateException("Catalog categories are missing.")
+                        val series = (0 until categories.length()).mapNotNull { categories.optJSONObject(it) }
+                            .firstOrNull { it.optString("id") == "series" }
+                            ?: throw IllegalStateException("Series category is missing.")
+                        val items = series.optJSONArray("items") ?: JSONArray()
+                        var savedCount = 0
+                        var skippedCount = 0
+                        for (i in 0 until batch.length()) {
+                            val prefill = batch.optJSONObject(i) ?: continue
+                            val rawPackage = prefill.optString("package")
+                            require(rawPackage.startsWith("NOVA_PLAYBACK_V1:")) { "Episode package is invalid." }
+                            val playback = JSONObject(rawPackage.removePrefix("NOVA_PLAYBACK_V1:"))
+                            val streamUrl = playback.optString("url")
+                            val parsed = Uri.parse(streamUrl)
+                            require(parsed.scheme in listOf("http", "https") && !parsed.host.isNullOrBlank()) { "Episode URL is invalid." }
+                            if ((0 until items.length()).any { index ->
+                                val old = items.optJSONObject(index) ?: return@any false
+                                old.optString("title") == prefill.optString("title") &&
+                                    old.optInt("season", -1) == prefill.optInt("season", -1) &&
+                                    old.optInt("episode", -1) == prefill.optInt("episode", -1)
+                            }) { skippedCount++; continue }
+                            val configId = "admin-" + java.util.UUID.randomUUID().toString()
+                            privatePlaybackAdminRequest(endpoint, key, configId, playback)
+                            val item = JSONObject().put("id", configId).put("title", prefill.optString("title"))
+                                .put("playbackConfigId", configId).put("enabled", true)
+                            if (prefill.has("season")) item.put("season", prefill.optInt("season"))
+                            if (prefill.has("episode")) item.put("episode", prefill.optInt("episode"))
+                            items.put(item)
+                            savedCount++
+                        }
+                        series.put("items", items)
+                        val published = adminRequest(endpoint, key, "PUT", catalog)
+                        runOnUiThread {
+                            refreshRemoteMediaCatalog()
+                            val detail = "Saved: $savedCount\nAlready present: $skippedCount" +
+                                if (failures.isBlank()) "" else "\nUnresolved episodes:\n" + failures.take(1800)
+                            AlertDialog.Builder(this).setTitle("SERIES BULK IMPORT COMPLETE")
+                                .setMessage(detail + "\n\n" + published.optString("commit").takeIf { it.isNotBlank() }?.let { "Catalog commit: ${it.take(12)}" }.orEmpty())
+                                .setPositiveButton("OK", null).show()
+                        }
+                    } catch (error: Exception) {
+                        runOnUiThread {
+                            AlertDialog.Builder(this).setTitle("Bulk import failed")
+                                .setMessage(error.message ?: "Unknown catalog error.").setPositiveButton("OK", null).show()
+                        }
+                    }
+                }.start()
+            }.show()
+    }
 
     private fun showCatalogAdmin(prefill: JSONObject? = null) {
         val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
