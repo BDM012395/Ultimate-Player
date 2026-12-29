@@ -303,6 +303,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.iptv_button).setOnClickListener { showIptvCategories() }
         findViewById<Button>(R.id.drm_button).setOnClickListener { showDrmSettings() }
         findViewById<ImageButton>(R.id.home_menu_button).setOnClickListener { showAppDrawer() }
+        findViewById<Button>(R.id.page_home_button).setOnClickListener { rootScroll.smoothScrollTo(0, 0) }
+        findViewById<Button>(R.id.page_cloudstream_button).setOnClickListener { startActivity(android.content.Intent(this, CloudStreamActivity::class.java)) }
         handleIncomingVideoIntent(intent)
         // The app reads only the centrally verified online IPTV catalog.
         checkOnlineCatalogUpdates()
