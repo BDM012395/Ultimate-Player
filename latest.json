@@ -1,7 +1,7 @@
 {
-  "version": "0.9.20",
-  "versionCode": 61,
+  "version": "0.9.21",
+  "versionCode": 62,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.20/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.20:\\n• Browse now automatically falls back to provider keyword-search discovery when a provider exposes no homepage/Browse catalog.\\n• Runs a set of common short search queries in the background and combines unique results without requiring the user to open the keyboard.\\n• Discovered results use the existing series-aware item selection and playback flow.\\n• Manual keyword search remains available for more targeted or additional results.\\n• This is best-effort discovery; providers that require a specific query or do not return results for broad terms may still need manual search.\\n• App package, namespace and NOVA stable signing identity remain unchanged."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.21/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.21:\\n• CloudStream-inspired redesigned home screen with clearer content discovery and navigation.\\n• Refreshed navigation drawer, settings, DRM settings, browser toolbar and player surfaces.\\n• Updated dark visual theme with purple accents.\\n• Existing package, namespace and NOVA stable signing identity remain unchanged."
 }
