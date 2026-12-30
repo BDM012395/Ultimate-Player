@@ -3036,6 +3036,17 @@ class MainActivity : AppCompatActivity() {
                                     setTextColor(0xFFD6A84B.toInt())
                                     setPadding(dp(4), dp(10), dp(4), dp(7))
                                 }, LinearLayout.LayoutParams(0, -2, 1f))
+                                val bulkType = when {
+                                    section.name.contains("movie", ignoreCase = true) -> "movies"
+                                    section.name.contains("series", ignoreCase = true) -> "series"
+                                    else -> ""
+                                }
+                                if (bulkType.isNotEmpty()) sectionHeader.addView(Button(this).apply {
+                                    text = "SAVE ALL"
+                                    isAllCaps = false
+                                    textSize = 10f
+                                    setOnClickListener { startHomepageBulkSave(provider, section.name, bulkType) }
+                                }, LinearLayout.LayoutParams(-2, dp(38)).apply { rightMargin = dp(4) })
                                 sectionHeader.addView(TextView(this).apply {
                                     text = "MORE"
                                     textSize = 12f
@@ -3405,6 +3416,127 @@ class MainActivity : AppCompatActivity() {
             override val context = EmptyCoroutineContext
             override fun resumeWith(result: Result<T>) { callback(result) }
         })
+    }
+
+    private fun startHomepageBulkSave(providerName: String, sectionName: String, type: String) {
+        val prefs = getSharedPreferences("catalog_admin_settings", MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", "").orEmpty()
+        val key = runCatching { decryptAdminKey(prefs.getString("encrypted_admin_key", null)) }.getOrNull()
+        if (endpoint.isBlank() || key.isNullOrBlank()) {
+            AlertDialog.Builder(this).setTitle("Admin login required")
+                .setMessage("Bulk save करने से पहले Admin Catalog में login करें।")
+                .setPositiveButton("OPEN ADMIN") { _, _ -> showCatalogAdmin() }.setNegativeButton("CLOSE", null).show()
+            return
+        }
+        val progress = AlertDialog.Builder(this).setTitle("BULK CATALOG SAVE")
+            .setMessage("Provider catalog लोड हो रहा है…").setCancelable(false).create()
+        progress.show()
+        homeSearchExecutor.execute {
+            try {
+                val found = linkedMapOf<String, ExtensionRuntime.HomePageItem>()
+                var page = 1
+                var hasNext = true
+                while (hasNext && page <= 20) {
+                    var sectionHasNext = false
+                    ExtensionRuntime.getMainPageProgressive(providerName, page) { section ->
+                        if (section.name.equals(sectionName, true)) {
+                            section.items.forEach { found.putIfAbsent(it.url, it) }
+                            sectionHasNext = section.hasNext
+                        }
+                    }
+                    hasNext = sectionHasNext
+                    page++
+                }
+                val candidates = found.values.toList()
+                if (candidates.isEmpty()) throw IllegalStateException("इस सेक्शन में कोई title नहीं मिला।")
+                val catalog = adminRequest(endpoint, key, "GET").optJSONObject("catalog")
+                    ?: throw IllegalStateException("Online catalog उपलब्ध नहीं है।")
+                val categories = catalog.optJSONArray("categories") ?: throw IllegalStateException("Catalog categories missing.")
+                val targetId = if (type == "movies") "movies" else "series"
+                val group = (0 until categories.length()).mapNotNull { categories.optJSONObject(it) }
+                    .firstOrNull { it.optString("id") == targetId } ?: throw IllegalStateException("Catalog category missing: " + targetId)
+                val items = group.optJSONArray("items") ?: JSONArray()
+                var saved = 0
+                var skipped = 0
+                val failures = mutableListOf<String>()
+                candidates.forEachIndexed { index, item ->
+                    try {
+                        if (type == "movies") {
+                            val duplicate = (0 until items.length()).any { ix ->
+                                items.optJSONObject(ix)?.optString("title").equals(item.title, true)
+                            }
+                            if (duplicate) skipped++ else {
+                                val stream = runSuspendBlocking { ExtensionRuntime.resolve(providerName, item.url) }.firstOrNull()
+                                    ?: throw IllegalStateException("No playable stream")
+                                val configId = "admin-" + java.util.UUID.randomUUID().toString()
+                                val headers = JSONObject()
+                                stream.headers.forEach { (k, v) -> headers.put(k, v) }
+                                stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
+                                val drm = JSONObject()
+                                stream.drmUuid?.let { drm.put("uuid", it) }
+                                stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
+                                stream.drmKid?.let { drm.put("kid", it) }
+                                stream.drmKey?.let { drm.put("key", it) }
+                                stream.drmKeyType?.let { drm.put("kty", it) }
+                                stream.drmKeyRequestParameters.forEach { (k, v) -> drm.put(k, v) }
+                                val mime = when (stream.streamType?.uppercase()) { "M3U8" -> "application/x-mpegURL"; "DASH" -> "application/dash+xml"; else -> "" }
+                                privatePlaybackAdminRequest(endpoint, key, configId, JSONObject().put("url", stream.url).put("headers", headers).put("drm", drm).put("mimeType", mime))
+                                val entry = JSONObject().put("id", configId).put("title", item.title).put("playbackConfigId", configId).put("enabled", true)
+                                (item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() })?.let { entry.put("posterUrl", it) }
+                                if (item.posterHeaders.isNotEmpty()) { val ph = JSONObject(); item.posterHeaders.forEach { (k, v) -> ph.put(k, v) }; entry.put("posterHeaders", ph) }
+                                item.plot?.takeIf { it.isNotBlank() }?.let { entry.put("description", it) }
+                                item.year?.takeIf { it.isNotBlank() }?.let { entry.put("year", it) }
+                                items.put(entry)
+                                saved++
+                            }
+                        } else {
+                            val episodes = runSuspendBlocking { ExtensionRuntime.loadSeriesEpisodes(providerName, item.url) }
+                            if (episodes.isEmpty()) throw IllegalStateException("No episodes returned")
+                            episodes.forEachIndexed { epIndex, ep ->
+                                val season = ep.season ?: 0
+                                val number = ep.episode ?: epIndex + 1
+                                val duplicate = (0 until items.length()).any { ix ->
+                                    val old = items.optJSONObject(ix) ?: return@any false
+                                    old.optString("seriesName").equals(item.title, true) && old.optInt("season", -1) == season && old.optInt("episode", -1) == number
+                                }
+                                if (duplicate) skipped++ else {
+                                    val stream = runSuspendBlocking { ExtensionRuntime.resolveEpisode(providerName, ep.data) }.firstOrNull()
+                                        ?: throw IllegalStateException("No playable stream for S" + season + "E" + number)
+                                    val configId = "admin-" + java.util.UUID.randomUUID().toString()
+                                    val headers = JSONObject(); stream.headers.forEach { (k, v) -> headers.put(k, v) }
+                                    stream.referer?.takeIf { it.isNotBlank() }?.let { headers.put("Referer", it) }
+                                    val drm = JSONObject(); stream.drmUuid?.let { drm.put("uuid", it) }; stream.drmLicenseUrl?.let { drm.put("licenseUrl", it) }
+                                    stream.drmKeyRequestParameters.forEach { (k, v) -> drm.put(k, v) }
+                                    val mime = when (stream.streamType?.uppercase()) { "M3U8" -> "application/x-mpegURL"; "DASH" -> "application/dash+xml"; else -> "" }
+                                    privatePlaybackAdminRequest(endpoint, key, configId, JSONObject().put("url", stream.url).put("headers", headers).put("drm", drm).put("mimeType", mime))
+                                    val id = (item.title + "-s" + season + "-e" + number).lowercase().replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(100)
+                                    val entry = JSONObject().put("id", id).put("title", ep.name).put("seriesName", item.title)
+                                        .put("season", season).put("seasonName", "Season " + season).put("episode", number)
+                                        .put("episodeNumber", number).put("episodeTitle", ep.name).put("playbackConfigId", configId).put("enabled", true)
+                                    (ep.posterUrl?.takeIf { it.isNotBlank() } ?: ep.backgroundPosterUrl?.takeIf { it.isNotBlank() } ?: item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() })?.let { entry.put("posterUrl", it) }
+                                    val phs = ep.posterHeaders.ifEmpty { item.posterHeaders }
+                                    if (phs.isNotEmpty()) { val ph = JSONObject(); phs.forEach { (k, v) -> ph.put(k, v) }; entry.put("posterHeaders", ph) }
+                                    ep.description?.takeIf { it.isNotBlank() }?.let { entry.put("description", it) }
+                                    items.put(entry)
+                                    saved++
+                                }
+                            }
+                        }
+                    } catch (error: Exception) { failures.add(item.title + ": " + (error.message ?: error.javaClass.simpleName)) }
+                    val done = index + 1
+                    runOnUiThread { if (!isFinishing && !isDestroyed) progress.setMessage(done.toString() + " / " + candidates.size + " titles · Saved " + saved) }
+                }
+                if (saved > 0) { group.put("items", items); adminRequest(endpoint, key, "PUT", catalog) }
+                runOnUiThread {
+                    progress.dismiss()
+                    val report = "Saved: " + saved + "\nAlready present: " + skipped + "\nFailed: " + failures.size + if (failures.isEmpty()) "" else "\n\n" + failures.take(10).joinToString("\n")
+                    AlertDialog.Builder(this).setTitle("BULK SAVE COMPLETE").setMessage(report).setPositiveButton("OK", null).show()
+                    if (saved > 0) refreshRemoteMediaCatalog()
+                }
+            } catch (error: Exception) {
+                runOnUiThread { progress.dismiss(); AlertDialog.Builder(this).setTitle("Bulk save failed").setMessage(error.message ?: error.javaClass.simpleName).setPositiveButton("OK", null).show() }
+            }
+        }
     }
 
     private fun showHomeItemDetails(item: ExtensionRuntime.ProviderSearchResult) {
