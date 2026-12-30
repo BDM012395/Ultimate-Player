@@ -1,7 +1,7 @@
 {
-  "version": "0.9.17",
-  "versionCode": 58,
+  "version": "0.9.18",
+  "versionCode": 59,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.17/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.17:\n• Season selection now uses visual season cards with a poster thumbnail, season name and episode count instead of a plain text list.\n• Series → Season → Episode navigation and existing episode poster cards are preserved.\n• Package name and NOVA stable signing identity remain unchanged."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.18/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.18:\n• Added SAVE ALL buttons to homepage movie and web series sections for one-tap bulk catalog saving.\n• Bulk movie saves retain poster artwork, poster headers and available metadata, with background poster fallback.\n• Bulk series saves retain Series → Season → Episode structure, episode artwork and poster headers, with artwork fallback.\n• Existing single-item Movie Online Save flow remains unchanged.\n• Existing catalog entries are skipped to reduce duplicates; save results report saved, already-present and failed items.\n• Package name and NOVA stable signing identity remain unchanged."
 }
