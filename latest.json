@@ -1,7 +1,7 @@
 {
-  "version": "0.9.14",
-  "versionCode": 55,
+  "version": "0.9.15",
+  "versionCode": 56,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.14/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.14:\n• Fixed Series grouping for episode titles using middle-dot, bullet, vertical-bar, em-dash, en-dash and hyphen separators.\n• Improved Series → Season → Episode navigation so episode titles are grouped under their series.\n• Includes Series folder poster artwork display and saved poster request-header handling.\n• Includes CloudStream poster metadata and episode-to-series artwork fallback improvements.\nPackage name and NOVA stable signing identity remain unchanged."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.15/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.15:\\n• Replaced the plain-text episode list with a two-column poster-card layout inside each Season.\\n• Episode cards show poster artwork, episode number and episode title, and open the selected episode on tap.\\n• Poster requests reuse saved poster headers; missing artwork uses the app fallback image.\\n• Preserved Series → Season → Episode grouping and existing playback details.\\nPackage name and NOVA stable signing identity remain unchanged."
 }
