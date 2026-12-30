@@ -1,7 +1,7 @@
 {
-  "version": "0.9.18",
-  "versionCode": 59,
+  "version": "0.9.19",
+  "versionCode": 60,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.18/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.18:\n• Added SAVE ALL buttons to homepage movie and web series sections for one-tap bulk catalog saving.\n• Bulk movie saves retain poster artwork, poster headers and available metadata, with background poster fallback.\n• Bulk series saves retain Series → Season → Episode structure, episode artwork and poster headers, with artwork fallback.\n• Existing single-item Movie Online Save flow remains unchanged.\n• Existing catalog entries are skipped to reduce duplicates; save results report saved, already-present and failed items.\n• Package name and NOVA stable signing identity remain unchanged."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.19/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.19:\n• Added SAVE ALL to every homepage category, including Most Watched Movies and other provider sections.\n• Added SAVE ALL · Entire provider catalog under Extensions & Providers → Provider Search / Browse all.\n• Provider-wide bulk saving traverses available homepage sections and paginated catalog results.\n• Bulk items are routed into Movies, Series, or Videos categories based on available media type and section information.\n• Series retain the Series → Season → Episode structure and existing poster, background poster, poster-header and metadata fallback handling.\n• Existing catalog entries are skipped to reduce duplicates and the bulk-save report shows saved, already-present and failed items.\n• Existing single-item Movie Online Save flow remains unchanged.\n• App package, namespace and NOVA stable signing identity remain unchanged."
 }
