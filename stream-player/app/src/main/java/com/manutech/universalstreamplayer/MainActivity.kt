@@ -4279,8 +4279,104 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val list = seasons[seasonName].orEmpty().sortedWith(compareBy<RemoteMediaEntry> { it.episode.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() })
-        val labels = list.map { "Episode " + it.episode.ifBlank { "—" } + "  ·  " + it.title }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("$seriesName  /  $seasonName").setItems(labels) { _, i -> showRemoteMediaDetails(list[i]) }.setNegativeButton("BACK") { _, _ -> showSeriesFolderBrowser(seriesName) }.setPositiveButton("CLOSE", null).show()
+        if (list.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("$seriesName / $seasonName").setMessage("इस Season में अभी कोई Episode उपलब्ध नहीं है।").setNegativeButton("BACK") { _, _ -> showSeriesFolderBrowser(seriesName) }.setPositiveButton("CLOSE", null).show()
+            return
+        }
+
+        // Show episodes as poster cards instead of a plain text-only AlertDialog list.
+        val dialog = Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(10))
+            setBackgroundColor(0xFF101722.toInt())
+        }
+        root.addView(TextView(this).apply {
+            text = "$seriesName  /  $seasonName"
+            textSize = 19f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        })
+        root.addView(TextView(this).apply {
+            text = "${list.size} Episodes"
+            textSize = 12f
+            setTextColor(0xFF9EADBF.toInt())
+            setPadding(dp(4), 0, dp(4), dp(10))
+        })
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 2
+            useDefaultMargins = false
+        }
+        val cardWidth = ((resources.displayMetrics.widthPixels * 0.94f).toInt() - dp(52)) / 2
+        list.forEach { entry ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(5), dp(5), dp(5), dp(8))
+                setBackgroundColor(0xFF202B3A.toInt())
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    dialog.dismiss()
+                    showRemoteMediaDetails(entry)
+                }
+            }
+            val poster = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(-1, dp(184))
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(0xFF303846.toInt())
+                setImageResource(R.drawable.rk_icon)
+                contentDescription = "Episode ${entry.episode} poster"
+            }
+            if (entry.posterUrl.startsWith("https://", true) || entry.posterUrl.startsWith("http://", true)) {
+                val headers = Headers.Builder().apply {
+                    entry.posterHeaders.forEach { (key, value) -> add(key, value) }
+                }.build()
+                poster.load(entry.posterUrl) {
+                    headers(headers)
+                    crossfade(true)
+                    placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                    error(R.drawable.rk_icon)
+                }
+            }
+            card.addView(poster)
+            card.addView(TextView(this).apply {
+                text = "EPISODE " + entry.episode.ifBlank { "—" }
+                textSize = 10f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(0xFF65D6B0.toInt())
+                setPadding(dp(3), dp(7), dp(3), dp(2))
+            })
+            card.addView(TextView(this).apply {
+                text = entry.episodeTitle.ifBlank { entry.title }
+                textSize = 13f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(0xFFFFFFFF.toInt())
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(3), dp(2), dp(3), dp(3))
+            })
+            val params = android.widget.GridLayout.LayoutParams().apply {
+                width = cardWidth
+                height = -2
+                setMargins(dp(4), dp(4), dp(4), dp(8))
+            }
+            grid.addView(card, params)
+        }
+        scroll.addView(grid)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(Button(this).apply {
+            text = "BACK TO SEASONS"
+            setOnClickListener {
+                dialog.dismiss()
+                showSeriesFolderBrowser(seriesName)
+            }
+        })
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94f).toInt(), (resources.displayMetrics.heightPixels * 0.84f).toInt())
     }
 
     private fun showRemoteMediaGrid(category: String) {
