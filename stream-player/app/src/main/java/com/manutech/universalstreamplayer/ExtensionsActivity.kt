@@ -462,9 +462,10 @@ class ExtensionsActivity : AppCompatActivity() {
                         })
                     } else if (added == 0 && browseSeen.isEmpty()) {
                         searchSection.addView(label(
-                            "इस Provider ने Browse/Homepage catalog नहीं दिया। इस Provider के लिए Keyword Search इस्तेमाल करें।",
+                            "Browse catalog उपलब्ध नहीं है। Provider के Search API से कंटेंट अपने-आप खोजा जा रहा है…",
                             13, 0xFFB8C0CC.toInt()
                         ))
+                        autoDiscoverProviderContent(provider)
                     } else if (added == 0) {
                         searchSection.addView(label("इस Provider की उपलब्ध लिस्ट पूरी हो गई।", 12, 0xFFB8C0CC.toInt()))
                     }
@@ -473,6 +474,41 @@ class ExtensionsActivity : AppCompatActivity() {
                         "Browse catalog failed: " + (error.message ?: error.javaClass.simpleName) + ". Keyword Search अभी भी उपलब्ध है.",
                         13, 0xFFFFB6B6.toInt()
                     ))
+                }
+            }
+        }
+    }
+
+    /**
+     * Best-effort discovery for providers with keyword search but no homepage catalog.
+     * Results from common one-character queries are deduplicated by URL.
+     */
+    private fun autoDiscoverProviderContent(provider: String) {
+        val discoveryQueries = listOf("a", "e", "i", "o", "s", "m", "t", "r", "n", "c")
+        worker.execute {
+            val discovered = linkedMapOf<String, ExtensionRuntime.ProviderSearchResult>()
+            val failures = mutableListOf<String>()
+            discoveryQueries.forEach { query ->
+                runCatching { runSuspendBlocking { ExtensionRuntime.search(provider, query) } }
+                    .onSuccess { items -> items.forEach { item -> if (item.url.isNotBlank()) discovered.putIfAbsent(item.url, item) } }
+                    .onFailure { error -> failures.add(query + ": " + (error.message ?: error.javaClass.simpleName)) }
+            }
+            mainHandler.post {
+                if (isFinishing || isDestroyed || selectedProvider != provider) return@post
+                for (index in searchSection.childCount - 1 downTo 4) {
+                    val view = searchSection.getChildAt(index)
+                    if (view is TextView && view.text.toString().startsWith("Browse catalog उपलब्ध")) searchSection.removeViewAt(index)
+                }
+                if (discovered.isEmpty()) {
+                    searchSection.addView(label("इस Provider से बिना कीवर्ड के कंटेंट सूची नहीं मिली। ऊपर Search box में नाम डालकर खोजें।", 13, 0xFFFFB6B6.toInt()))
+                } else {
+                    searchSection.addView(label("Auto-discovered results · " + discovered.size + " items (keyword-search fallback)", 14, 0xFFD6A84B.toInt(), true))
+                    discovered.values.forEach { item ->
+                        searchSection.addView(actionButton(item.title, item.mediaType) {
+                            inspectSeriesOrResolve(item.providerName, item.url, item.title, item.mediaType)
+                        })
+                    }
+                    if (failures.isNotEmpty()) searchSection.addView(label(failures.size.toString() + " discovery queries could not be completed. Use Search for more results.", 12, 0xFFB8C0CC.toInt()))
                 }
             }
         }
