@@ -388,6 +388,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIncomingVideoIntent(incoming: android.content.Intent?) {
         if (incoming == null) return
+        if (incoming.action == "com.manutech.universalstreamplayer.BULK_SAVE_PROVIDER") {
+            val provider = incoming.getStringExtra("bulk_provider").orEmpty()
+            if (provider.isNotBlank()) startHomepageBulkSave(provider, "", "all")
+            return
+        }
         if (incoming.action == "com.manutech.universalstreamplayer.ADD_TO_CATALOG") {
             val batchText = incoming.getStringExtra("admin_catalog_batch")
             if (!batchText.isNullOrBlank()) {
@@ -3036,16 +3041,11 @@ class MainActivity : AppCompatActivity() {
                                     setTextColor(0xFFD6A84B.toInt())
                                     setPadding(dp(4), dp(10), dp(4), dp(7))
                                 }, LinearLayout.LayoutParams(0, -2, 1f))
-                                val bulkType = when {
-                                    section.name.contains("movie", ignoreCase = true) -> "movies"
-                                    section.name.contains("series", ignoreCase = true) -> "series"
-                                    else -> ""
-                                }
-                                if (bulkType.isNotEmpty()) sectionHeader.addView(Button(this).apply {
+                                sectionHeader.addView(Button(this).apply {
                                     text = "SAVE ALL"
                                     isAllCaps = false
                                     textSize = 10f
-                                    setOnClickListener { startHomepageBulkSave(provider, section.name, bulkType) }
+                                    setOnClickListener { startHomepageBulkSave(provider, section.name, "all") }
                                 }, LinearLayout.LayoutParams(-2, dp(38)).apply { rightMargin = dp(4) })
                                 sectionHeader.addView(TextView(this).apply {
                                     text = "MORE"
@@ -3439,7 +3439,7 @@ class MainActivity : AppCompatActivity() {
                 while (hasNext && page <= 20) {
                     var sectionHasNext = false
                     ExtensionRuntime.getMainPageProgressive(providerName, page) { section ->
-                        if (section.name.equals(sectionName, true)) {
+                        if (sectionName.isBlank() || section.name.equals(sectionName, true)) {
                             section.items.forEach { found.putIfAbsent(it.url, it) }
                             sectionHasNext = section.hasNext
                         }
@@ -3452,16 +3452,25 @@ class MainActivity : AppCompatActivity() {
                 val catalog = adminRequest(endpoint, key, "GET").optJSONObject("catalog")
                     ?: throw IllegalStateException("Online catalog उपलब्ध नहीं है।")
                 val categories = catalog.optJSONArray("categories") ?: throw IllegalStateException("Catalog categories missing.")
-                val targetId = if (type == "movies") "movies" else "series"
-                val group = (0 until categories.length()).mapNotNull { categories.optJSONObject(it) }
-                    .firstOrNull { it.optString("id") == targetId } ?: throw IllegalStateException("Catalog category missing: " + targetId)
-                val items = group.optJSONArray("items") ?: JSONArray()
+                val groups = linkedMapOf<String, JSONObject>()
+                val itemArrays = linkedMapOf<String, JSONArray>()
+                listOf("movies", "series", "videos").forEach { id ->
+                    val group = (0 until categories.length()).mapNotNull { categories.optJSONObject(it) }
+                        .firstOrNull { it.optString("id") == id }
+                        ?: throw IllegalStateException("Catalog category missing: " + id)
+                    groups[id] = group
+                    itemArrays[id] = group.optJSONArray("items") ?: JSONArray()
+                }
                 var saved = 0
                 var skipped = 0
                 val failures = mutableListOf<String>()
                 candidates.forEachIndexed { index, item ->
                     try {
-                        if (type == "movies") {
+                        val media = item.mediaType.orEmpty().uppercase()
+                        val isSeries = media.contains("SERIES") || media == "TV" || media.contains("EPISODE")
+                        val targetId = if (isSeries) "series" else if (media.contains("LIVE") || media.contains("CHANNEL") || media.contains("VIDEO")) "videos" else "movies"
+                        val items = itemArrays.getValue(targetId)
+                        if (!isSeries) {
                             val duplicate = (0 until items.length()).any { ix ->
                                 items.optJSONObject(ix)?.optString("title").equals(item.title, true)
                             }
@@ -3526,7 +3535,10 @@ class MainActivity : AppCompatActivity() {
                     val done = index + 1
                     runOnUiThread { if (!isFinishing && !isDestroyed) progress.setMessage(done.toString() + " / " + candidates.size + " titles · Saved " + saved) }
                 }
-                if (saved > 0) { group.put("items", items); adminRequest(endpoint, key, "PUT", catalog) }
+                if (saved > 0) {
+                    groups.forEach { (id, group) -> group.put("items", itemArrays.getValue(id)) }
+                    adminRequest(endpoint, key, "PUT", catalog)
+                }
                 runOnUiThread {
                     progress.dismiss()
                     val report = "Saved: " + saved + "\nAlready present: " + skipped + "\nFailed: " + failures.size + if (failures.isEmpty()) "" else "\n\n" + failures.take(10).joinToString("\n")
