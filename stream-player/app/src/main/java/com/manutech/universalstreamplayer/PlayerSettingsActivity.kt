@@ -1,6 +1,8 @@
 package com.manutech.universalstreamplayer
 
 import android.os.Bundle
+import android.view.Gravity
+import android.graphics.drawable.GradientDrawable
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -21,40 +23,70 @@ class PlayerSettingsActivity : AppCompatActivity() {
     override fun onBackPressed() {
         if (pageTitle != "Settings") showHome() else finish()
     }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun text(value: String, size: Float = 15f, color: Int = 0xFFF2F5FA.toInt()) =
+    private fun text(value: String, size: Float = 14f, color: Int = 0xFFF5F4FA.toInt()) =
         TextView(this).apply { text = value; textSize = size; setTextColor(color) }
+
+    private fun surface(color: Int = 0xFF20222B.toInt()) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(16).toFloat(); setStroke(dp(1), 0x223F4150)
+    }
 
     private fun shell(title: String, subtitle: String? = null) {
         pageTitle = title
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.rk_background) }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(16)); background = android.graphics.drawable.ColorDrawable(0x660B1423) }
-        header.addView(text("‹   Settings", 15f, 0xFF54D69B.toInt()).apply {
-            setPadding(0, 0, 0, dp(16)); isClickable = true
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF111218.toInt())
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setBackgroundColor(0xFF191B23.toInt())
+        }
+        header.addView(text("‹   SETTINGS", 11f, 0xFFB4A7FF.toInt()).apply {
+            letterSpacing = 0.12f
+            setPadding(0, 0, 0, dp(13))
+            isClickable = true
             setOnClickListener { if (title == "Settings") finish() else showHome() }
         })
-        header.addView(text(title, 24f))
-        if (subtitle != null) header.addView(text(subtitle, 13f, 0xFFAAB6C7.toInt()).apply { setPadding(0, dp(7), 0, 0) })
+        header.addView(text(title, 25f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
+        subtitle?.let { header.addView(text(it, 12f, 0xFFA5A6B3.toInt()).apply { setPadding(0, dp(6), 0, 0) }) }
         root.addView(header)
-        val scroll = ScrollView(this)
-        page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(24)) }
-        scroll.addView(page); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)); setContentView(root)
+        val scroll = ScrollView(this).apply { clipToPadding = false }
+        page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(28))
+        }
+        scroll.addView(page)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
     }
 
     private fun row(title: String, detail: String, action: () -> Unit = {}) {
         val item = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(15), dp(16), dp(15))
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(0xCC172438.toInt()); cornerRadius = dp(13).toFloat(); setStroke(dp(1), 0x44D6A84B) }
-            isClickable = true; isFocusable = true; setOnClickListener { action() }
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = surface()
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
         }
-        item.addView(text(title, 16f))
-        item.addView(text(detail, 12f, 0xFFACB9CA.toInt()).apply { setPadding(0, dp(5), 0, 0) })
+        item.addView(text(title, 15f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
+        item.addView(text(detail, 12f, 0xFFA5A6B3.toInt()).apply { setPadding(0, dp(5), 0, 0) })
         page.addView(item, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+    }
+
+    private fun section(label: String) {
+        page.addView(text(label.uppercase(), 10f, 0xFFB4A7FF.toInt()).apply {
+            letterSpacing = 0.13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(3), dp(8), 0, dp(10))
+        })
     }
 
     private fun option(title: String, values: List<Pair<String,String>>, key: String, default: String, changed: (() -> Unit)? = null) {
         val current = prefs.getString(key, default) ?: default
-        row(title, "अभी: " + (values.firstOrNull { it.second == current }?.first ?: current)) {
+        row(title, "Current: " + (values.firstOrNull { it.second == current }?.first ?: current) + "    ›") {
             val labels = values.map { it.first }.toTypedArray()
             val selected = values.indexOfFirst { it.second == current }.coerceAtLeast(0)
             androidx.appcompat.app.AlertDialog.Builder(this).setTitle(title)
@@ -67,23 +99,24 @@ class PlayerSettingsActivity : AppCompatActivity() {
     }
 
     private fun showHome() {
-        shell("Settings", "हर सेटिंग का अपना अलग पेज है।")
-        val categories = listOf(
-            Triple("Video Player", "Quality, playback speed और screen fit", { showVideo() }),
-            Triple("Audio", "Default audio language और playback track preference", { showAudio() }),
-            Triple("Subtitles", "Default subtitle language और captions", { showSubtitles() }),
-            Triple("App language", "ऐप की भाषा — ऑडियो से अलग", { showLanguage() }),
-            Triple("Download", "Download support और file options", { showDownload() }),
-            Triple("Cache & Storage", "App cache और storage जानकारी", { showCache() }),
-            Triple("Display", "Screen behaviour और display preferences", { showDisplay() }),
-            Triple("Accessibility", "Text readability और control support", { showAccessibility() }),
-            Triple("Privacy & Permissions", "App permissions और privacy जानकारी", { showPrivacy() })
-        )
-        categories.forEach { (name, detail, action) -> row(name, detail, action) }
+        shell("Settings", "अपनी viewing experience को अपनी पसंद के अनुसार सेट करें।")
+        section("Playback")
+        row("Video Player", "Quality, playback speed और screen fit    ›") { showVideo() }
+        row("Audio", "Default audio language और playback track preference    ›") { showAudio() }
+        row("Subtitles", "Default subtitle language और captions    ›") { showSubtitles() }
+        section("App")
+        row("App language", "ऐप की भाषा और menu preferences    ›") { showLanguage() }
+        row("Display", "Screen behaviour और display preferences    ›") { showDisplay() }
+        row("Accessibility", "Text readability और control support    ›") { showAccessibility() }
+        section("Storage & Privacy")
+        row("Download", "Download support और file options    ›") { showDownload() }
+        row("Cache & Storage", "Temporary cache और saved data    ›") { showCache() }
+        row("Privacy & Permissions", "App permissions और privacy जानकारी    ›") { showPrivacy() }
     }
 
     private fun showVideo() {
         shell("Video Player", "Playback preferences")
+        section("Default playback")
         option("Default playback speed", listOf("0.25x" to "0.25","0.5x" to "0.5","0.75x" to "0.75","Normal · 1x" to "1.0","1.25x" to "1.25","1.5x" to "1.5","1.75x" to "1.75","2x" to "2.0","2.5x" to "2.5","3x" to "3.0"), "speed", "1.0")
         option("Default screen fit", listOf("Fit" to "fit","Zoom" to "zoom","Fill" to "fill"), "fit", "fit")
         row("Quality selection", "Stream में उपलब्ध quality ही दिखाई जाएगी।")
