@@ -4275,7 +4275,100 @@ class MainActivity : AppCompatActivity() {
         val seasons = selected.groupBy { it.seasonName.ifBlank { "Season " + it.season.ifBlank { "1" } } }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
         if (seasonName == null) {
             val names = seasons.keys.toList()
-            AlertDialog.Builder(this).setTitle(seriesName).setItems(names.toTypedArray()) { _, i -> showSeriesFolderBrowser(seriesName, names[i]) }.setNegativeButton("BACK") { _, _ -> showSeriesFolderBrowser() }.show()
+            if (names.isEmpty()) {
+                AlertDialog.Builder(this).setTitle(seriesName).setMessage("इस Series में अभी कोई Season उपलब्ध नहीं है।")
+                    .setNegativeButton("BACK") { _, _ -> showSeriesFolderBrowser() }.setPositiveButton("CLOSE", null).show()
+                return
+            }
+            // Use the first episode artwork as the season thumbnail so the season
+            // picker follows the same visual card language as Series and Episodes.
+            val dialog = Dialog(this)
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(14), dp(14), dp(10))
+                setBackgroundColor(0xFF101722.toInt())
+            }
+            root.addView(TextView(this).apply {
+                text = seriesName
+                textSize = 19f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(0xFFFFFFFF.toInt())
+                setPadding(dp(4), dp(4), dp(4), dp(12))
+            })
+            val scroll = ScrollView(this)
+            val seasonList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            names.forEach { name ->
+                val seasonEpisodes = seasons[name].orEmpty()
+                val artwork = seasonEpisodes.firstOrNull { it.posterUrl.isNotBlank() }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(8), dp(10), dp(8))
+                    setBackgroundColor(0xFF202B3A.toInt())
+                    isClickable = true
+                    isFocusable = true
+                }
+                val poster = ImageView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(68), dp(96))
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(0xFF303846.toInt())
+                    setImageResource(R.drawable.rk_icon)
+                    contentDescription = "$name poster"
+                }
+                artwork?.let { art ->
+                    if (art.posterUrl.startsWith("https://", true) || art.posterUrl.startsWith("http://", true)) {
+                        val headers = Headers.Builder().apply { art.posterHeaders.forEach { (key, value) -> add(key, value) } }.build()
+                        poster.load(art.posterUrl) {
+                            headers(headers)
+                            crossfade(true)
+                            placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                            error(R.drawable.rk_icon)
+                        }
+                    }
+                }
+                row.addView(poster)
+                val details = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), 0, dp(6), 0)
+                }
+                details.addView(TextView(this).apply {
+                    text = name
+                    textSize = 15f
+                    maxLines = 2
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(0xFFFFFFFF.toInt())
+                })
+                details.addView(TextView(this).apply {
+                    text = "${seasonEpisodes.size} episode(s)"
+                    textSize = 11f
+                    setTextColor(0xFFB8C4D3.toInt())
+                    setPadding(0, dp(5), 0, 0)
+                })
+                row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(TextView(this).apply {
+                    text = "›"
+                    textSize = 26f
+                    setTextColor(0xFFB8C4D3.toInt())
+                })
+                row.setOnClickListener {
+                    dialog.dismiss()
+                    showSeriesFolderBrowser(seriesName, name)
+                }
+                seasonList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            }
+            scroll.addView(seasonList)
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(Button(this).apply {
+                text = "BACK"
+                setOnClickListener {
+                    dialog.dismiss()
+                    showSeriesFolderBrowser()
+                }
+            })
+            dialog.setContentView(root)
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.show()
+            dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94f).toInt(), (resources.displayMetrics.heightPixels * 0.86f).toInt())
             return
         }
         val list = seasons[seasonName].orEmpty().sortedWith(compareBy<RemoteMediaEntry> { it.episode.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() })
