@@ -3,5 +3,5 @@
   "versionCode": 58,
   "packageName": "com.manutech.universalplayer.clone",
   "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.17/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.17:\n• New version number and higher Android versionCode (57) so devices on v0.9.15 can recognize this as an available update.\n• Includes the existing Series → Season → Episode poster-card experience from v0.9.15.\n• Package name and NOVA stable signing identity remain unchanged."
+  "releaseNotes": "What's New in v0.9.17:\n• Season selection now uses visual season cards with a poster thumbnail, season name and episode count instead of a plain text list.\n• Series → Season → Episode navigation and existing episode poster cards are preserved.\n• Package name and NOVA stable signing identity remain unchanged."
 }
