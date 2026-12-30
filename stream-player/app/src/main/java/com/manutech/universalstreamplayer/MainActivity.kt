@@ -4225,8 +4225,8 @@ class MainActivity : AppCompatActivity() {
                 title.indexOf(separator).takeIf { it > 0 }?.let { title.substring(0, it).trim() }
             }
             if (!separated.isNullOrBlank()) return separated
-            return title.replace(Regex("(?i)\\\\s+s[0-9]{1,2}\\\\s*e[0-9]{1,3}.*$"), "")
-                .replace(Regex("(?i)\\\\s+-\\\\s+season\\\\s+[0-9]+.*$"), "")
+            return title.replace(Regex("(?i)\\s+s[0-9]{1,2}\\s*e[0-9]{1,3}.*$"), "")
+                .replace(Regex("(?i)\\s+-\\s+season\\s+[0-9]+.*$"), "")
                 .trim().ifBlank { title }
         }
         val groups = episodes.groupBy(::inferredSeriesName)
