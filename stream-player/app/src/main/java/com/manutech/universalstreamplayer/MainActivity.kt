@@ -4213,9 +4213,24 @@ class MainActivity : AppCompatActivity() {
         val hiddenUris = hiddenPrefs.getStringSet("hidden_uris", emptySet()).orEmpty()
         val episodes = remoteMediaEntries.filter { it.category == "Series" }
             .filterNot { it.id in hiddenIds || it.playbackValue in hiddenUris }
-        val groups = episodes.groupBy { entry ->
-            entry.seriesName.ifBlank { entry.title.substringBefore(" - S").substringBefore(" S").ifBlank { entry.title } }
-        }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        // Catalog episode titles may be stored as "Series · Episode title"
+        // (for example, "Dhindora · Lag Gayi"). Group by the series portion
+        // instead of treating every episode title as a separate series folder.
+        fun inferredSeriesName(entry: RemoteMediaEntry): String {
+            val explicit = entry.seriesName.trim()
+            if (explicit.isNotBlank()) return explicit
+            val title = entry.title.trim()
+            val separators = listOf(" · ", " • ", " | ", " — ", " – ", " - ")
+            val separated = separators.firstNotNullOfOrNull { separator ->
+                title.indexOf(separator).takeIf { it > 0 }?.let { title.substring(0, it).trim() }
+            }
+            if (!separated.isNullOrBlank()) return separated
+            return title.replace(Regex("(?i)\\s+s[0-9]{1,2}\\s*e[0-9]{1,3}.*$"), "")
+                .replace(Regex("(?i)\\s+-\\s+season\\s+[0-9]+.*$"), "")
+                .trim().ifBlank { title }
+        }
+        val groups = episodes.groupBy(::inferredSeriesName)
+            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
         if (seriesName == null) {
             val names = groups.keys.toList()
             if (names.isEmpty()) {
