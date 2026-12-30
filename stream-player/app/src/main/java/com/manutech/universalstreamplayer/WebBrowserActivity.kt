@@ -44,12 +44,13 @@ class WebBrowserActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.rk_background)
+            setBackgroundColor(0xFF111218.toInt())
         }
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setBackgroundColor(0xFF191B23.toInt())
         }
         val back = button("‹") { if (web.canGoBack()) web.goBack() else finish() }
         val refresh = button("↻") { web.reload() }
@@ -61,7 +62,11 @@ class WebBrowserActivity : AppCompatActivity() {
             setHintTextColor(Color.LTGRAY)
             hint = "Enter website address"
             setPadding(dp(10), 0, dp(10), 0)
-            setBackgroundColor(0xCC352044.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF252631.toInt())
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), 0x335F5B83)
+            }
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, action, _ ->
                 if (action == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
@@ -360,9 +365,14 @@ class WebBrowserActivity : AppCompatActivity() {
     private fun button(label: String, action: () -> Unit): Button =
         Button(this).apply {
             text = label
-            textSize = 12f
+            textSize = 11f
+            isAllCaps = false
             setTextColor(Color.WHITE)
-            setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(42, 45, 51)))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF30323D.toInt())
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), 0x334F5060)
+            }
             setOnClickListener { action() }
         }
 

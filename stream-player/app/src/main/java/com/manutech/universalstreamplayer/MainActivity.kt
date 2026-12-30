@@ -555,50 +555,69 @@ class MainActivity : AppCompatActivity() {
         val drawer = Dialog(this)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((22 * resources.displayMetrics.density).toInt(), (28 * resources.displayMetrics.density).toInt(), (16 * resources.displayMetrics.density).toInt(), 16)
-            setBackgroundColor(0xFF101B2B.toInt())
+            setPadding(dp(18), dp(24), dp(14), dp(18))
+            setBackgroundColor(0xFF171820.toInt())
         }
         fun item(label: String, detail: String? = null, action: () -> Unit) {
             val block = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(12, 14, 12, 14)
+                setPadding(dp(14), dp(14), dp(12), dp(14))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(0xFF22242D.toInt())
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(1), 0x223F4150)
+                }
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { drawer.dismiss(); action() }
             }
-            block.addView(TextView(this).apply { text = label; textSize = 17f; setTextColor(0xFFFFFFFF.toInt()) })
-            if (detail != null) block.addView(TextView(this).apply {
-                text = detail; textSize = 12f; setTextColor(0xFF9EADBF.toInt()); setPadding(0, 4, 0, 0)
+            block.addView(TextView(this).apply {
+                text = label
+                textSize = 15f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(0xFFF6F4FC.toInt())
             })
-            panel.addView(block)
-            panel.addView(View(this).apply { setBackgroundColor(0xFF26364A.toInt()) }, LinearLayout.LayoutParams(-1, 1))
+            if (detail != null) block.addView(TextView(this).apply {
+                text = detail
+                textSize = 11f
+                setTextColor(0xFF9DA0AE.toInt())
+                setPadding(0, dp(4), 0, 0)
+            })
+            panel.addView(block, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
         panel.addView(TextView(this).apply {
-            text = "ULTIMATE PLAYER ADMIN"; textSize = 19f; setTextColor(0xFF21D18B.toInt()); setPadding(12, 0, 0, 20)
+            text = "ULTIMATE PLAYER"
+            textSize = 21f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            letterSpacing = 0.04f
+            setTextColor(0xFFB4A7FF.toInt())
+            setPadding(dp(12), dp(4), 0, dp(18))
         })
-        item("Home", "Back to the main screen") { rootScroll.smoothScrollTo(0, 0) }
-        item("Settings", "App language, audio, subtitles, downloads, storage and more") {
+        item("⌂   Home", "Back to your entertainment library") { rootScroll.smoothScrollTo(0, 0) }
+        item("⚙   Settings", "Player, audio, subtitles, display and storage") {
             startActivity(android.content.Intent(this, PlayerSettingsActivity::class.java))
         }
-        item("Providers", "Browse installed providers and choose the Home Search source") {
+        item("▦   Providers", "Browse available provider choices") {
             startActivity(android.content.Intent(this, ProvidersActivity::class.java))
         }
-        item("Extensions & Providers", "Manage repositories, install providers and search sources") {
+        item("Extensions & Providers", "Manage installed repositories and provider sources") {
             startActivity(android.content.Intent(this, ExtensionsActivity::class.java))
         }
-        item("MANAGE CATALOG", "Add, view, edit and remove links by their source") { showUnifiedCatalogManager() }
-        if (getSharedPreferences("catalog_admin_settings", MODE_PRIVATE).contains("encrypted_admin_key")) item("ADMIN LOGOUT", "Remove saved admin access") { confirmAdminLogout() }
-        item("App Updates & About", "App version, latest APK and update information") { showAboutScreen() }
+        item("▤   Manage Catalog", "Add, view, edit and remove links by source") { showUnifiedCatalogManager() }
+        if (getSharedPreferences("catalog_admin_settings", MODE_PRIVATE).contains("encrypted_admin_key")) {
+            item("⇥   Admin Logout", "Remove saved admin access from this device") { confirmAdminLogout() }
+        }
+        item("ⓘ   App Updates & About", "Version, latest APK and update information") { showAboutScreen() }
         drawer.setContentView(panel)
         drawer.window?.let { window ->
             window.setBackgroundDrawableResource(android.R.color.transparent)
             window.setGravity(android.view.Gravity.START)
-            window.setLayout((300 * resources.displayMetrics.density).toInt(), android.view.WindowManager.LayoutParams.MATCH_PARENT)
+            window.setLayout(dp(320), android.view.WindowManager.LayoutParams.MATCH_PARENT)
         }
         drawer.show()
-        drawer.window?.setLayout((300 * resources.displayMetrics.density).toInt(), android.view.WindowManager.LayoutParams.MATCH_PARENT)
+        drawer.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        drawer.window?.setLayout(dp(320), android.view.WindowManager.LayoutParams.MATCH_PARENT)
     }
-
 
     private fun showUnifiedCatalogManager() {
         val options = arrayOf(
@@ -1825,7 +1844,7 @@ class MainActivity : AppCompatActivity() {
             max = 100
             progress = 50
             rotation = -90f
-            progressTintList = android.content.res.ColorStateList.valueOf(0xFF21D18B.toInt())
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFF9B8CFF.toInt())
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF555B63.toInt())
         }
         val value = TextView(this).apply {
@@ -2140,7 +2159,7 @@ class MainActivity : AppCompatActivity() {
         destination.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, destinations)
         val destinationHint = TextView(this).apply {
             text = "GitHub: Live Sports → sports.json, IPTV → iptv.m3u. Movies/Series के लिए Cloudflare Admin Catalog चुनें।"
-            textSize = 12f; setTextColor(0xFFD9C6E8.toInt()); setPadding(0, dp(4), 0, dp(4))
+            textSize = 12f; setTextColor(0xFFC9C6D6.toInt()); setPadding(0, dp(4), 0, dp(4))
         }
         val seriesInput = EditText(this).apply { hint = "Series का नाम"; setSingleLine(true) }
         val seasonInput = EditText(this).apply { hint = "Season (जैसे Season 1)"; setSingleLine(true) }
@@ -2157,7 +2176,7 @@ class MainActivity : AppCompatActivity() {
         }
         val previewStatus = TextView(this).apply {
             text = "लिंक डालकर Auto Detect दबाएँ। उपलब्ध नाम, इमेज और कैटेगरी अपने-आप भरेंगे।"
-            textSize = 12f; setTextColor(0xFFD9C6E8.toInt()); setPadding(0, dp(6), 0, dp(6))
+            textSize = 12f; setTextColor(0xFFC9C6D6.toInt()); setPadding(0, dp(6), 0, dp(6))
         }
         box.addView(linkInput); box.addView(detectButton); box.addView(titleInput); box.addView(category)
         box.addView(destination); box.addView(destinationHint)
@@ -2523,7 +2542,7 @@ class MainActivity : AppCompatActivity() {
 
         val screen = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF0D1017.toInt())
+            setBackgroundColor(0xFF111218.toInt())
             // Android 15 edge-to-edge can place app content behind the system
             // navigation bar. Keep the IPTV footer safely above Back/Home/Recents.
             // The footer stays well above the system navigation zone; the bottom
@@ -2540,7 +2559,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(10), dp(12), dp(8))
-            setBackgroundColor(0xFF171F2B.toInt())
+            setBackgroundColor(0xFF191B23.toInt())
         }
         header.addView(TextView(this).apply {
             text = "NOVA  •  LIVE TV"
@@ -2561,7 +2580,7 @@ class MainActivity : AppCompatActivity() {
 
         val categoryStrip = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            setBackgroundColor(0xFF171F2B.toInt())
+            setBackgroundColor(0xFF191B23.toInt())
         }
         val categoryRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2731,7 +2750,7 @@ class MainActivity : AppCompatActivity() {
                 if (child is TextView) {
                     val selected = child.tag == category
                     child.setTextColor(if (selected) 0xFF07150F.toInt() else -1)
-                    child.setBackgroundColor(if (selected) 0xFF21D18B.toInt() else 0xFF293849.toInt())
+                    child.setBackgroundColor(if (selected) 0xFF9B8CFF.toInt() else 0xFF30323D.toInt())
                 }
             }
         }
@@ -2801,7 +2820,7 @@ class MainActivity : AppCompatActivity() {
                     gravity = android.view.Gravity.CENTER
                     setPadding(dp(14), dp(10), dp(14), dp(10))
                     setTextColor(-1)
-                    setBackgroundColor(0xFF293849.toInt())
+                    setBackgroundColor(0xFF30323D.toInt())
                     setOnClickListener { showCategory(category) }
                 }, LinearLayout.LayoutParams(-2, -2).apply {
                     setMargins(dp(4), 0, dp(4), 0)
@@ -2813,7 +2832,7 @@ class MainActivity : AppCompatActivity() {
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(6), dp(5), dp(6), dp(5))
-            setBackgroundColor(0xFF171F2B.toInt())
+            setBackgroundColor(0xFF191B23.toInt())
         }
         footer.addView(Button(this).apply {
             text = "MANAGE"
@@ -2850,7 +2869,7 @@ class MainActivity : AppCompatActivity() {
             val dialog = android.app.Dialog(this)
             val root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(0xFF101722.toInt())
+                setBackgroundColor(0xFF111218.toInt())
                 setPadding(dp(12), dp(10), dp(12), dp(10))
             }
             val heading = LinearLayout(this).apply {
@@ -2861,7 +2880,7 @@ class MainActivity : AppCompatActivity() {
                 text = if (selectedProvider == "All Providers") "$provider · $category" else category
                 textSize = 19f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setTextColor(0xFFD6A84B.toInt())
+                setTextColor(0xFF9B8CFF.toInt())
             }, LinearLayout.LayoutParams(0, -2, 1f))
             heading.addView(Button(this).apply {
                 text = "CLOSE"
@@ -2878,7 +2897,7 @@ class MainActivity : AppCompatActivity() {
                 val tile = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(5), dp(7), dp(5), dp(7))
-                    setBackgroundColor(0xFF1C2634.toInt())
+                    setBackgroundColor(0xFF20222B.toInt())
                     isClickable = true
                     isFocusable = true
                 }
@@ -2951,7 +2970,7 @@ class MainActivity : AppCompatActivity() {
             val requestGeneration = feedGeneration
             val loading = TextView(this).apply {
                 text = if (!append) "होम कंटेंट लोड हो रहा है…" else "अगला पेज लोड हो रहा है…"
-                setTextColor(0xFFD9C6E8.toInt())
+                setTextColor(0xFFC9C6D6.toInt())
                 setPadding(dp(12), dp(12), dp(12), dp(12))
                 tag = "home-feed-loading"
             }
@@ -2987,7 +3006,7 @@ class MainActivity : AppCompatActivity() {
                         feed.addView(TextView(this).apply {
                             text = if (anySuccess.get()) "चुने हुए Providers ने Homepage Content नहीं दिया।"
                                    else "Provider Home Feed लोड नहीं हो पाया। Provider और Internet connection जाँचें।"
-                            setTextColor(0xFFD9C6E8.toInt())
+                            setTextColor(0xFFC9C6D6.toInt())
                             setPadding(dp(12), dp(16), dp(12), dp(16))
                         })
                     } else if (!feedHasNext) {
@@ -3038,7 +3057,7 @@ class MainActivity : AppCompatActivity() {
                                     text = if (selectedProvider == "All Providers") provider + " · " + section.name else section.name
                                     textSize = 17f
                                     setTypeface(typeface, android.graphics.Typeface.BOLD)
-                                    setTextColor(0xFFD6A84B.toInt())
+                                    setTextColor(0xFF9B8CFF.toInt())
                                     setPadding(dp(4), dp(10), dp(4), dp(7))
                                 }, LinearLayout.LayoutParams(0, -2, 1f))
                                 sectionHeader.addView(Button(this).apply {
@@ -3074,7 +3093,7 @@ class MainActivity : AppCompatActivity() {
                                     val tile = LinearLayout(this).apply {
                                         orientation = LinearLayout.VERTICAL
                                         setPadding(dp(5), dp(5), dp(5), dp(5))
-                                        setBackgroundColor(0xFF1C2634.toInt())
+                                        setBackgroundColor(0xFF20222B.toInt())
                                         isClickable = true
                                         isFocusable = true
                                     }
@@ -3259,7 +3278,7 @@ class MainActivity : AppCompatActivity() {
                             textSize = 14f
                             setTextColor(0xFFFFFFFF.toInt())
                             setPadding(dp(14), dp(10), dp(14), dp(10))
-                            setBackgroundColor(0xFF1C2634.toInt())
+                            setBackgroundColor(0xFF20222B.toInt())
                             isClickable = true
                             setOnClickListener { onClick() }
                         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
@@ -3270,13 +3289,13 @@ class MainActivity : AppCompatActivity() {
                     if (providers.isEmpty()) {
                         results.addView(TextView(this@MainActivity).apply {
                             text = "कोई CloudStream Provider परिणाम नहीं मिला। पहले Extensions & Providers से provider install करें।"
-                            setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                            setTextColor(0xFFC9C6D6.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                         })
                         return@Runnable
                     }
                     results.addView(TextView(this@MainActivity).apply {
                         text = "CloudStream providers खोजे जा रहे हैं…"
-                        setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(8), dp(14), dp(8))
+                        setTextColor(0xFFC9C6D6.toInt()); setPadding(dp(14), dp(8), dp(14), dp(8))
                     })
                     homeSearchExecutor.execute {
                         runHomeSuspend({ searchHomeProviders(providers, query) }) { searchResult ->
@@ -3291,7 +3310,7 @@ class MainActivity : AppCompatActivity() {
                                             orientation = LinearLayout.HORIZONTAL
                                             gravity = android.view.Gravity.CENTER_VERTICAL
                                             setPadding(dp(8), dp(7), dp(10), dp(7))
-                                            setBackgroundColor(0xFF1C2634.toInt())
+                                            setBackgroundColor(0xFF20222B.toInt())
                                             isClickable = true
                                             isFocusable = true
                                         }
@@ -3316,7 +3335,7 @@ class MainActivity : AppCompatActivity() {
                                         info.addView(TextView(this@MainActivity).apply {
                                             text = "${item.providerName} · ${item.mediaType ?: "Media"}"
                                             textSize = 11f
-                                            setTextColor(0xFFD9C6E8.toInt())
+                                            setTextColor(0xFFC9C6D6.toInt())
                                             setPadding(0, dp(5), 0, 0)
                                         })
                                         resultCard.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
@@ -3343,7 +3362,7 @@ class MainActivity : AppCompatActivity() {
                                     if (providerResults.isEmpty()) {
                                         results.addView(TextView(this@MainActivity).apply {
                                             text = if (failures.isNotEmpty()) "Provider खोज पूरी नहीं हो सकी। Extensions & Providers में provider status जाँचें।" else "कोई संबंधित चैनल या वीडियो नहीं मिला।"
-                                            setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                                            setTextColor(0xFFC9C6D6.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                                         })
                                     } else if (failures.isNotEmpty()) {
                                         results.addView(TextView(this@MainActivity).apply {
@@ -3354,7 +3373,7 @@ class MainActivity : AppCompatActivity() {
                                 }.onFailure { error ->
                                     results.addView(TextView(this@MainActivity).apply {
                                         text = "Provider search error: ${error.message ?: error.javaClass.simpleName}"
-                                        setTextColor(0xFFD9C6E8.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
+                                        setTextColor(0xFFC9C6D6.toInt()); setPadding(dp(14), dp(12), dp(14), dp(12))
                                     })
                                 }
                             }
@@ -3602,7 +3621,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(TextView(this).apply {
             text = listOfNotNull(item.providerName, item.mediaType, item.year, item.quality).joinToString(" · ")
             textSize = 12f
-            setTextColor(0xFFD9C6E8.toInt())
+            setTextColor(0xFFC9C6D6.toInt())
         })
         item.plot?.takeIf { it.isNotBlank() }?.let { plot ->
             content.addView(TextView(this).apply {
@@ -4272,7 +4291,7 @@ class MainActivity : AppCompatActivity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(12))
-            setBackgroundColor(0xFF101722.toInt())
+            setBackgroundColor(0xFF111218.toInt())
         }
         panel.addView(TextView(this).apply {
             text = "MOVIES & ENTERTAINMENT"
@@ -4294,7 +4313,7 @@ class MainActivity : AppCompatActivity() {
                 isFocusable = true
             }
             card.addView(TextView(this).apply {
-                text = symbol; textSize = 27f; setTextColor(0xFF21D18B.toInt())
+                text = symbol; textSize = 27f; setTextColor(0xFF9B8CFF.toInt())
                 gravity = android.view.Gravity.CENTER; width = dp(48)
             })
             val textColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -4303,13 +4322,13 @@ class MainActivity : AppCompatActivity() {
                 setTypeface(null, android.graphics.Typeface.BOLD)
             })
             val countLabel = TextView(this).apply {
-                text = "$subtitle  •  $count items"; textSize = 11f; setTextColor(0xFF9EADBF.toInt())
+                text = "$subtitle  •  $count items"; textSize = 11f; setTextColor(0xFF9DA0AE.toInt())
                 setPadding(0, dp(3), 0, 0)
             }
             countLabels[category] = countLabel
             textColumn.addView(countLabel)
             card.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
-            card.addView(TextView(this).apply { text = "›"; textSize = 28f; setTextColor(0xFF9EADBF.toInt()) })
+            card.addView(TextView(this).apply { text = "›"; textSize = 28f; setTextColor(0xFF9DA0AE.toInt()) })
             card.setOnClickListener {
                 // A category may be tapped before the background refresh finishes.
                 // Fetch once more and open the grid only after fresh entries are loaded.
@@ -4325,7 +4344,7 @@ class MainActivity : AppCompatActivity() {
         categoryCard("Series", "Seasons and episodes", "Series", "▤")
         val refreshLabel = TextView(this).apply {
             text = "Refreshing online catalog…"
-            textSize = 11f; setTextColor(0xFF9EADBF.toInt()); setPadding(dp(4), dp(6), dp(4), dp(8))
+            textSize = 11f; setTextColor(0xFF9DA0AE.toInt()); setPadding(dp(4), dp(6), dp(4), dp(8))
         }
         panel.addView(refreshLabel)
         dialog.setContentView(panel)
@@ -4383,7 +4402,7 @@ class MainActivity : AppCompatActivity() {
             }
             // Render artwork stored on imported episode rows; text-only folder rows hid it.
             val dialog = Dialog(this)
-            val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(10)); setBackgroundColor(0xFF101722.toInt()) }
+            val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(10)); setBackgroundColor(0xFF111218.toInt()) }
             root.addView(TextView(this).apply { text = "SERIES"; textSize = 19f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt()); setPadding(dp(4), dp(4), dp(4), dp(12)) })
             val scroll = ScrollView(this)
             val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -4430,7 +4449,7 @@ class MainActivity : AppCompatActivity() {
             val root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(14), dp(14), dp(10))
-                setBackgroundColor(0xFF101722.toInt())
+                setBackgroundColor(0xFF111218.toInt())
             }
             root.addView(TextView(this).apply {
                 text = seriesName
@@ -4526,7 +4545,7 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(10))
-            setBackgroundColor(0xFF101722.toInt())
+            setBackgroundColor(0xFF111218.toInt())
         }
         root.addView(TextView(this).apply {
             text = "$seriesName  /  $seasonName"
@@ -4538,7 +4557,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(TextView(this).apply {
             text = "${list.size} Episodes"
             textSize = 12f
-            setTextColor(0xFF9EADBF.toInt())
+            setTextColor(0xFF9DA0AE.toInt())
             setPadding(dp(4), 0, dp(4), dp(10))
         })
         val scroll = ScrollView(this).apply { isFillViewport = true }
@@ -4645,7 +4664,7 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            setBackgroundColor(0xFF101722.toInt())
+            setBackgroundColor(0xFF111218.toInt())
         }
         root.addView(TextView(this).apply {
             text = category.uppercase()
@@ -4744,7 +4763,7 @@ class MainActivity : AppCompatActivity() {
                     if (entry.rating.isNotBlank()) "★ " + entry.rating else ""
                 ).filter { it.isNotBlank() }.joinToString("  •  ")
                 if (details.isNotBlank()) card.addView(TextView(this).apply {
-                    text = details; textSize = 10f; setTextColor(0xFF9EADBF.toInt())
+                    text = details; textSize = 10f; setTextColor(0xFF9DA0AE.toInt())
                     setPadding(dp(3), dp(3), dp(3), 0)
                 })
                 val manage = Button(this).apply {
@@ -4791,7 +4810,7 @@ class MainActivity : AppCompatActivity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(14))
-            setBackgroundColor(0xFF101722.toInt())
+            setBackgroundColor(0xFF111218.toInt())
         }
         content.addView(TextView(this).apply {
             text = entry.title
@@ -5151,7 +5170,7 @@ class MainActivity : AppCompatActivity() {
         fun row(title: String, detail: String, action: () -> Unit) {
             val item = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 14, 12, 14); isClickable = true; isFocusable = true; setBackgroundResource(android.R.drawable.list_selector_background); setOnClickListener { action() } }
             item.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(0xFFF5F7FA.toInt()) })
-            item.addView(TextView(this).apply { text = detail; textSize = 11f; setTextColor(0xFF9EADBF.toInt()); setPadding(0, 3, 0, 0) })
+            item.addView(TextView(this).apply { text = detail; textSize = 11f; setTextColor(0xFF9DA0AE.toInt()); setPadding(0, 3, 0, 0) })
             panel.addView(item)
         }
         row("Screen ratio", "Fit / Fill / Zoom") { showFitOptions() }
@@ -5222,8 +5241,8 @@ class MainActivity : AppCompatActivity() {
         val grid = android.widget.GridLayout(this).apply { columnCount = 3; setPadding(18,12,18,8) }
         val buttons = mutableListOf<Button>()
         values.forEachIndexed { i, v ->
-            val b = Button(this).apply { text = v.toString() + "x"; textSize = 12f; minWidth = 0; minHeight = (44 * resources.displayMetrics.density).toInt(); backgroundTintList = android.content.res.ColorStateList.valueOf(if (i == selected) 0xFF21D18B.toInt() else 0xFF344253.toInt()); setTextColor(if (i == selected) 0xFF07150F.toInt() else -1) }
-            b.setOnClickListener { selected = i; buttons.forEachIndexed { j, item -> item.backgroundTintList = android.content.res.ColorStateList.valueOf(if (j == selected) 0xFF21D18B.toInt() else 0xFF344253.toInt()); item.setTextColor(if (j == selected) 0xFF07150F.toInt() else -1) } }
+            val b = Button(this).apply { text = v.toString() + "x"; textSize = 12f; minWidth = 0; minHeight = (44 * resources.displayMetrics.density).toInt(); backgroundTintList = android.content.res.ColorStateList.valueOf(if (i == selected) 0xFF9B8CFF.toInt() else 0xFF344253.toInt()); setTextColor(if (i == selected) 0xFF07150F.toInt() else -1) }
+            b.setOnClickListener { selected = i; buttons.forEachIndexed { j, item -> item.backgroundTintList = android.content.res.ColorStateList.valueOf(if (j == selected) 0xFF9B8CFF.toInt() else 0xFF344253.toInt()); item.setTextColor(if (j == selected) 0xFF07150F.toInt() else -1) } }
             buttons.add(b); grid.addView(b, android.widget.GridLayout.LayoutParams().apply { width = 0; columnSpec = android.widget.GridLayout.spec(i % 3, 1f); setMargins(3,3,3,3) })
         }
         val dialog = AlertDialog.Builder(this).setTitle("Playback speed").setView(grid).setNegativeButton("CANCEL", null).setPositiveButton("APPLY", null).create()
@@ -5357,13 +5376,13 @@ class MainActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding((18*density).toInt(), (12*density).toInt(), (18*density).toInt(), (8*density).toInt()); setBackgroundColor(0xFF151D28.toInt()) }
         panel.addView(TextView(this).apply { text = if (isCaption) "Captions & subtitles" else "Audio track"; textSize = 18f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(-1); setPadding(0,0,0,(8*density).toInt()) })
-        panel.addView(TextView(this).apply { text = if (isCaption) "Select subtitle language" else "Choose the audio language for playback"; textSize = 12f; setTextColor(0xFF9EADBF.toInt()); setPadding(0,0,0,(8*density).toInt()) })
+        panel.addView(TextView(this).apply { text = if (isCaption) "Select subtitle language" else "Choose the audio language for playback"; textSize = 12f; setTextColor(0xFF9DA0AE.toInt()); setPadding(0,0,0,(8*density).toInt()) })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var selected = 0
         choices.forEachIndexed { index, choice ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding((12*density).toInt(), (11*density).toInt(), (12*density).toInt(), (11*density).toInt()); isClickable = true; isFocusable = true; setBackgroundResource(android.R.drawable.list_selector_background) }
             val label = TextView(this).apply { text = choice.label; textSize = 15f; setTextColor(0xFFF1F4F8.toInt()) }
-            val check = TextView(this).apply { text = if (index == 0) "✓" else ""; textSize = 18f; setTextColor(0xFF21D18B.toInt()) }
+            val check = TextView(this).apply { text = if (index == 0) "✓" else ""; textSize = 18f; setTextColor(0xFF9B8CFF.toInt()) }
             row.addView(label, LinearLayout.LayoutParams(0, -2, 1f)); row.addView(check)
             row.setOnClickListener { selected = index; for (j in choices.indices) { val optionRow = list.getChildAt(j * 2) as? LinearLayout ?: continue; (optionRow.getChildAt(1) as? TextView)?.text = if (j == selected) "✓" else "" } }
             list.addView(row)
@@ -5628,21 +5647,53 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDrmSettings() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32,12,32,0) }
-        val type = Spinner(this)
-        type.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("No DRM","Widevine license server","ClearKey license server"))
-        type.setSelection(when (drmUuid) { C.WIDEVINE_UUID -> 1; C.CLEARKEY_UUID -> 2; else -> 0 })
-        val license = EditText(this).apply { hint = "Authorized DRM license server URL"; inputType = InputType.TYPE_TEXT_VARIATION_URI; setSingleLine(true); setText(licenseUrl.orEmpty()) }
-        box.addView(type); box.addView(license)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), dp(4))
+        }
+        val helper = TextView(this).apply {
+            text = "केवल अधिकृत content और उसके वैध license server के लिए DRM सेट करें।"
+            textSize = 13f
+            setTextColor(0xFFB8BAC7.toInt())
+            setPadding(0, 0, 0, dp(14))
+        }
+        val type = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("No DRM", "Widevine license server", "ClearKey license server"))
+            setSelection(when (drmUuid) { C.WIDEVINE_UUID -> 1; C.CLEARKEY_UUID -> 2; else -> 0 })
+        }
+        val license = EditText(this).apply {
+            hint = "Authorized DRM license server URL"
+            inputType = InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(true)
+            setText(licenseUrl.orEmpty())
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setTextColor(0xFFF6F4FC.toInt())
+            setHintTextColor(0xFF8D90A0.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF242630.toInt())
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), 0x445F5B83)
+            }
+        }
+        box.addView(helper)
+        box.addView(TextView(this).apply {
+            text = "DRM TYPE"; textSize = 10f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFFB4A7FF.toInt()); setPadding(0, 0, 0, dp(5))
+        })
+        box.addView(type, LinearLayout.LayoutParams(-1, dp(48)))
+        box.addView(TextView(this).apply {
+            text = "LICENSE SERVER URL"; textSize = 10f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFFB4A7FF.toInt()); setPadding(0, dp(16), 0, dp(5))
+        })
+        box.addView(license, LinearLayout.LayoutParams(-1, dp(50)))
         AlertDialog.Builder(this).setTitle("DRM Settings")
-            .setMessage("प्रदाता के अधिकृत License Server URL का उपयोग करें।")
-            .setView(box).setPositiveButton("Save") { _, _ ->
+            .setView(box).setPositiveButton("SAVE") { _, _ ->
                 drmUuid = when (type.selectedItemPosition) { 1 -> C.WIDEVINE_UUID; 2 -> C.CLEARKEY_UUID; else -> null }
                 licenseUrl = license.text.toString().trim().ifBlank { null }
                 status.text = "DRM settings saved."
-            }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("CANCEL", null).show()
     }
-
 
     private fun parseClearKey(value: String): Pair<ByteArray, ByteArray>? {
         return try {
