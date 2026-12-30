@@ -3441,7 +3441,7 @@ class MainActivity : AppCompatActivity() {
                     ExtensionRuntime.getMainPageProgressive(providerName, page) { section ->
                         if (sectionName.isBlank() || section.name.equals(sectionName, true)) {
                             section.items.forEach { found.putIfAbsent(it.url, it) }
-                            sectionHasNext = section.hasNext
+                            sectionHasNext = sectionHasNext || section.hasNext
                         }
                     }
                     hasNext = sectionHasNext
@@ -3467,7 +3467,7 @@ class MainActivity : AppCompatActivity() {
                 candidates.forEachIndexed { index, item ->
                     try {
                         val media = item.mediaType.orEmpty().uppercase()
-                        val isSeries = media.contains("SERIES") || media == "TV" || media.contains("EPISODE")
+                        val isSeries = media.contains("SERIES") || media == "TV" || media.contains("EPISODE") || sectionName.contains("series", true)
                         val targetId = if (isSeries) "series" else if (media.contains("LIVE") || media.contains("CHANNEL") || media.contains("VIDEO")) "videos" else "movies"
                         val items = itemArrays.getValue(targetId)
                         if (!isSeries) {
