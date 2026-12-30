@@ -69,6 +69,17 @@ class ExtensionsActivity : AppCompatActivity() {
         searchSection.addView(searchInput)
         searchSection.addView(actionButton("Search selected provider") { searchProvider() })
         searchSection.addView(actionButton("Browse all · Load provider catalog") { browseSelectedProvider(reset = true) })
+        searchSection.addView(actionButton("SAVE ALL · Entire provider catalog", "Save every available Browse category to Online Catalog") {
+            val provider = selectedProvider
+            if (provider.isNullOrBlank()) {
+                message("Select a provider", "Choose a loaded provider first.")
+            } else {
+                startActivity(Intent(this, MainActivity::class.java).apply {
+                    action = "com.manutech.universalstreamplayer.BULK_SAVE_PROVIDER"
+                    putExtra("bulk_provider", provider)
+                })
+            }
+        })
 
         repositoryUrls.addAll(getSharedPreferences("extension_repositories", MODE_PRIVATE)
             .getStringSet("urls", emptySet()).orEmpty())
