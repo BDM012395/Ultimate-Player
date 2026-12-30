@@ -1,7 +1,7 @@
 {
-  "version": "0.9.15",
-  "versionCode": 56,
+  "version": "0.9.16",
+  "versionCode": 57,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.15/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.15:\n• Replaced the plain-text episode list with a two-column poster-card layout inside each Season.\n• Episode cards show poster artwork, episode number and episode title, and open the selected episode on tap.\n• Poster requests reuse saved poster headers; missing artwork uses the app fallback image.\n• Preserved Series → Season → Episode grouping and existing playback details.\nPackage name and NOVA stable signing identity remain unchanged."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.16/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.16:\n• New version number and higher Android versionCode (57) so devices on v0.9.15 can recognize this as an available update.\n• Includes the existing Series → Season → Episode poster-card experience from v0.9.15.\n• Package name and NOVA stable signing identity remain unchanged."
 }
