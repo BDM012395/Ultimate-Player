@@ -1658,9 +1658,97 @@ class MainActivity : AppCompatActivity() {
             hint = "Genre (optional)"
             setText(editing?.second?.optString("genre") ?: "")
         }
+        val readPoster = Button(this).apply {
+            text = "पोस्टर से टेक्स्ट / Genre पहचानें"
+            isAllCaps = false
+            setOnClickListener {
+                val imageUrl = poster.text.toString().trim()
+                if (!imageUrl.startsWith("https://", true) && !imageUrl.startsWith("http://", true)) {
+                    poster.error = "पहले poster image URL डालें"
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                metadataStatus.text = "पोस्टर पढ़ा जा रहा है…"
+                Thread {
+                    try {
+                        val bitmap = URL(imageUrl).openStream().use { android.graphics.BitmapFactory.decodeStream(it) }
+                            ?: throw IllegalArgumentException("Poster image नहीं खुला")
+                        val input = com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap, 0)
+                        val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(
+                            com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS
+                        )
+                        recognizer.process(input)
+                            .addOnSuccessListener { result ->
+                                val posterText = result.text
+                                val knownGenres = listOf("Action", "Adventure", "Animation", "Biography", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Musical", "Romance", "Sci-Fi", "Sport", "Thriller", "War", "Western")
+                                val detected = knownGenres.filter { genreName ->
+                                    Regex("(?i)(?<![A-Za-z])" + Regex.escape(genreName) + "(?![A-Za-z])").containsMatchIn(posterText)
+                                }
+                                runOnUiThread {
+                                    if (title.text.isNullOrBlank()) {
+                                        val candidate = posterText.lineSequence().map { it.trim() }
+                                            .filter { it.length in 2..70 && it.any(Char::isLetter) }
+                                            .maxByOrNull { line -> line.count(Char::isLetter) }
+                                        if (!candidate.isNullOrBlank()) title.setText(candidate)
+                                    }
+                                    if (detected.isNotEmpty()) {
+                                        val existing = genre.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }
+                                        genre.setText((existing + detected).distinct().joinToString(", "))
+                                    }
+                                    metadataStatus.text = when {
+                                        detected.isNotEmpty() -> "पोस्टर पर लिखे Genre मिले: " + detected.joinToString(", ") + "। कृपया SAVE से पहले जाँच लें।"
+                                        posterText.isNotBlank() -> "पोस्टर का टेक्स्ट पढ़ा गया, लेकिन कोई स्पष्ट Genre नाम नहीं मिला। गलत category अनुमान नहीं लगाया गया।"
+                                        else -> "पोस्टर से पढ़ने योग्य टेक्स्ट नहीं मिला।"
+                                    }
+                                    isEnabled = true
+                                    recognizer.close()
+                                    bitmap.recycle()
+                                }
+                            }
+                            .addOnFailureListener { error ->
+                                runOnUiThread {
+                                    metadataStatus.text = "पोस्टर पढ़ने में समस्या: " + (error.message ?: "Unknown error")
+                                    isEnabled = true
+                                    recognizer.close()
+                                    bitmap.recycle()
+                                }
+                            }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            metadataStatus.text = "पोस्टर नहीं पढ़ा जा सका: " + (e.message ?: "Unknown error")
+                            isEnabled = true
+                        }
+                    }
+                }.start()
+            }
+        }
         val rating = EditText(this).apply {
             hint = "Rating (optional)"
             setText(editing?.second?.optString("rating") ?: "")
+        }
+        val industry = EditText(this).apply {
+            hint = "Industry (e.g. Bollywood, Hollywood, South Indian)"
+            setText(editing?.second?.optString("industry") ?: "")
+        }
+        val language = EditText(this).apply {
+            hint = "Language(s), comma separated (e.g. Hindi, Tamil)"
+            setText(editing?.second?.optString("language") ?: "")
+        }
+        val country = EditText(this).apply {
+            hint = "Country / origin (e.g. India, Korea, USA)"
+            setText(editing?.second?.optString("country") ?: "")
+        }
+        val tags = EditText(this).apply {
+            hint = "Extra genres / collections / tags, comma separated"
+            setText(editing?.second?.optString("tags") ?: "")
+        }
+        val featured = android.widget.CheckBox(this).apply {
+            text = "Featured on Home"
+            isChecked = editing?.second?.optBoolean("featured", false) ?: false
+        }
+        val trending = android.widget.CheckBox(this).apply {
+            text = "Trending"
+            isChecked = editing?.second?.optBoolean("trending", false) ?: false
         }
         val mimeType = EditText(this).apply {
             hint = "MIME type (optional, e.g. application/dash+xml)"
@@ -1710,8 +1798,10 @@ class MainActivity : AppCompatActivity() {
             addView(category); addView(title); addView(fullPackage); addView(autoFill)
             addView(stream)
             addView(detectMetadata)
+            addView(poster); addView(readPoster)
             addView(metadataStatus)
-            addView(poster); addView(description); addView(year); addView(genre); addView(rating)
+             addView(description); addView(year); addView(genre); addView(rating)
+            addView(industry); addView(language); addView(country); addView(tags); addView(featured); addView(trending)
             addView(mimeType); addView(headersJson); addView(drmJson)
             addView(TextView(this@MainActivity).apply {
                 text = "Security: this catalog is public. Never enter ClearKey values, content keys, passwords, or private tokens here."
@@ -1787,6 +1877,16 @@ class MainActivity : AppCompatActivity() {
                                     if (genreText.isNotBlank()) saved.put("genre", genreText) else saved.remove("genre")
                                     val ratingText = rating.text.toString().trim()
                                     if (ratingText.isNotBlank()) saved.put("rating", ratingText) else saved.remove("rating")
+                                    fun saveOptionalText(field: String, value: String) {
+                                        val clean = value.trim()
+                                        if (clean.isNotBlank()) saved.put(field, clean) else saved.remove(field)
+                                    }
+                                    saveOptionalText("industry", industry.text.toString())
+                                    saveOptionalText("language", language.text.toString())
+                                    saveOptionalText("country", country.text.toString())
+                                    saveOptionalText("tags", tags.text.toString())
+                                    saved.put("featured", featured.isChecked)
+                                    saved.put("trending", trending.isChecked)
                                     if (editing != null && editing.first != targetId) {
                                         for (i in 0 until categories.length()) {
                                             val group = categories.optJSONObject(i) ?: continue

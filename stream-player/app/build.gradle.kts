@@ -65,6 +65,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.1")
     // CloudStream-style poster/provider image loading with request headers.
     implementation("io.coil-kt:coil:2.7.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     // Use the Android target, not the plain JVM target: it supplies the real
     // Android Context bridge required by CloudStream-compatible providers.
