@@ -7044,6 +7044,7 @@ class MainActivity : AppCompatActivity() {
             isFullscreen -> exitFullscreen()
             isIptvScreen -> closeIptvScreen()
             isExternalPlayerOnly -> stopPlaybackAndReturnHome()
+            mediaBrowserScreen != null -> navigateBrowseTab("Home")
             else -> super.onBackPressed()
         }
     }
