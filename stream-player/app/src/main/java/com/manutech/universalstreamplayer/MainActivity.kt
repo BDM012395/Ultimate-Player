@@ -182,11 +182,37 @@ class MainActivity : AppCompatActivity() {
         // Reserve a true non-interactive safe area above Android Back/Home navigation.
         // Keep the final home-screen controls scrollable but never underneath system buttons.
         rootScroll.clipToPadding = false
+        val bottomNavigation = findViewById<LinearLayout>(R.id.bottom_navigation)
+        val baseBottomNavigationHeight = (68 * resources.displayMetrics.density).toInt()
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootScroll) { view, insets ->
-            if (isFullscreen) view.setPadding(0, 0, 0, 0) else {
+            if (isFullscreen) {
+                view.setPadding(0, 0, 0, 0)
+            } else {
+                // Keep the app's tab buttons completely above Android's system
+                // Back/Home/Recents area. The extra inset is reserved as empty
+                // padding inside the bar, not as part of any tab's hit target.
                 val navBottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
                 val safeBottom = navBottom + (32 * resources.displayMetrics.density).toInt()
                 view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, safeBottom)
+
+                val navParams = bottomNavigation.layoutParams
+                val requiredNavHeight = baseBottomNavigationHeight + navBottom
+                if (navParams.height != requiredNavHeight) {
+                    navParams.height = requiredNavHeight
+                    bottomNavigation.layoutParams = navParams
+                }
+                bottomNavigation.setPadding(
+                    bottomNavigation.paddingLeft,
+                    bottomNavigation.paddingTop,
+                    bottomNavigation.paddingRight,
+                    navBottom
+                )
+
+                val scrollParams = view.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+                if (scrollParams != null && scrollParams.bottomMargin != requiredNavHeight) {
+                    scrollParams.bottomMargin = requiredNavHeight
+                    view.layoutParams = scrollParams
+                }
             }
             insets
         }
