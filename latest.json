@@ -1,7 +1,7 @@
 {
-  "version": "0.9.27",
-  "versionCode": 68,
+  "version": "0.9.28",
+  "versionCode": 69,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.27/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.27:\n• Removed redundant bottom CLOSE buttons from Movies, Live TV and Series browsing screens.\n• Use the bottom navigation to switch directly between Home, Live TV, Movies and Series.\n• Android Back continues to return from browsing to Home.\n• Preserved the existing app package, namespace and NOVA stable signing identity."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.28/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.28:\\n• Automatically preserve CloudStream homepage collection names when saving movies and series.\\n• Browse Movies and Series by their provider collections without duplicate catalog entries.\\n• Keep existing Series → Season → Episode organization and playback configurations.\\n• Preserved the existing app package, namespace and NOVA stable signing identity."
 }
