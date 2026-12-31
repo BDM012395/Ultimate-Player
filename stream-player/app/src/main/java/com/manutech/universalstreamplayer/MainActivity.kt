@@ -725,7 +725,7 @@ class MainActivity : AppCompatActivity() {
             isFillViewport = true
             isVerticalScrollBarEnabled = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            addView(panel, ScrollView.LayoutParams(-1, -2))
+            addView(panel, android.view.ViewGroup.LayoutParams(-1, -2))
         }
         drawer.setContentView(drawerScroll)
         drawer.window?.let { window ->
