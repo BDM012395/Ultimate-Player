@@ -1,7 +1,7 @@
 {
-  "version": "0.9.26",
-  "versionCode": 67,
+  "version": "0.9.27",
+  "versionCode": 68,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.26/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.26:\n• Home, Live TV, Movies and Series now open as independent full-screen app screens.\n• Series, Season and Episode browsing uses dedicated screens instead of pop-up dialogs.\n• Android Back returns from browsing to Home; bottom navigation remains available.\n• Preserved the existing app package, namespace and NOVA stable signing identity."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.27/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.27:\n• Removed redundant bottom CLOSE buttons from Movies, Live TV and Series browsing screens.\n• Use the bottom navigation to switch directly between Home, Live TV, Movies and Series.\n• Android Back continues to return from browsing to Home.\n• Preserved the existing app package, namespace and NOVA stable signing identity."
 }
