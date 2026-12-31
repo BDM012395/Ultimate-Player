@@ -1577,6 +1577,70 @@ class MainActivity : AppCompatActivity() {
         }
         val poster = EditText(this).apply { hint = "Poster image URL (optional — paste manually if link has no image)"; setText(prefill?.optString("posterUrl")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("posterUrl").orEmpty()) }
         val posterHeaders = JSONObject(prefill?.optJSONObject("posterHeaders")?.toString() ?: editing?.second?.optJSONObject("posterHeaders")?.toString() ?: "{}")
+        val readPoster = Button(this).apply {
+            text = "पोस्टर से टेक्स्ट / Genre पहचानें"
+            isAllCaps = false
+            setOnClickListener {
+                val imageUrl = poster.text.toString().trim()
+                if (!imageUrl.startsWith("https://", true) && !imageUrl.startsWith("http://", true)) {
+                    poster.error = "पहले poster image URL डालें"
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                metadataStatus.text = "पोस्टर पढ़ा जा रहा है…"
+                Thread {
+                    try {
+                        val bitmap = URL(imageUrl).openStream().use { android.graphics.BitmapFactory.decodeStream(it) }
+                            ?: throw IllegalArgumentException("Poster image नहीं खुला")
+                        val input = com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap, 0)
+                        val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(
+                            com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS
+                        )
+                        recognizer.process(input)
+                            .addOnSuccessListener { result ->
+                                val posterText = result.text
+                                val knownGenres = listOf("Action", "Adventure", "Animation", "Biography", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Musical", "Romance", "Sci-Fi", "Sport", "Thriller", "War", "Western")
+                                val detected = knownGenres.filter { genreName ->
+                                    Regex("(?i)(?<![A-Za-z])" + Regex.escape(genreName) + "(?![A-Za-z])").containsMatchIn(posterText)
+                                }
+                                runOnUiThread {
+                                    if (title.text.isNullOrBlank()) {
+                                        val candidate = posterText.lineSequence().map { it.trim() }
+                                            .filter { it.length in 2..70 && it.any(Char::isLetter) }
+                                            .maxByOrNull { line -> line.count(Char::isLetter) }
+                                        if (!candidate.isNullOrBlank()) title.setText(candidate)
+                                    }
+                                    if (detected.isNotEmpty()) {
+                                        val existing = genre.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }
+                                        genre.setText((existing + detected).distinct().joinToString(", "))
+                                    }
+                                    metadataStatus.text = when {
+                                        detected.isNotEmpty() -> "पोस्टर पर लिखे Genre मिले: " + detected.joinToString(", ") + "। कृपया SAVE से पहले जाँच लें।"
+                                        posterText.isNotBlank() -> "पोस्टर का टेक्स्ट पढ़ा गया, लेकिन कोई स्पष्ट Genre नाम नहीं मिला। गलत category अनुमान नहीं लगाया गया।"
+                                        else -> "पोस्टर से पढ़ने योग्य टेक्स्ट नहीं मिला।"
+                                    }
+                                    isEnabled = true
+                                    recognizer.close()
+                                    bitmap.recycle()
+                                }
+                            }
+                            .addOnFailureListener { error ->
+                                runOnUiThread {
+                                    metadataStatus.text = "पोस्टर पढ़ने में समस्या: " + (error.message ?: "Unknown error")
+                                    isEnabled = true
+                                    recognizer.close()
+                                    bitmap.recycle()
+                                }
+                            }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            metadataStatus.text = "पोस्टर नहीं पढ़ा जा सका: " + (e.message ?: "Unknown error")
+                            isEnabled = true
+                        }
+                    }
+                }.start()
+            }
+        }
         val metadataStatus = TextView(this).apply {
             text = "Stream/page link से उपलब्ध title, poster और description अपने-आप लाने की कोशिश करें। बाकी जानकारी manually भर सकते हैं।"
             setTextColor(0xFFB8C0CC.toInt())
@@ -1734,8 +1798,9 @@ class MainActivity : AppCompatActivity() {
             addView(category); addView(title); addView(fullPackage); addView(autoFill)
             addView(stream)
             addView(detectMetadata)
+            addView(poster); addView(readPoster)
             addView(metadataStatus)
-            addView(poster); addView(description); addView(year); addView(genre); addView(rating)
+             addView(description); addView(year); addView(genre); addView(rating)
             addView(industry); addView(language); addView(country); addView(tags); addView(featured); addView(trending)
             addView(mimeType); addView(headersJson); addView(drmJson)
             addView(TextView(this@MainActivity).apply {
