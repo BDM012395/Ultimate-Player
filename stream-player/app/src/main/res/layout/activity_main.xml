@@ -10,6 +10,7 @@
         android:id="@+id/root_scroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:layout_marginBottom="68dp"
         android:background="#111218"
         android:clipToPadding="false"
         android:fillViewport="true"
@@ -209,142 +210,63 @@
                 android:inputType="textUri"
                 android:visibility="gone" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="10dp"
-                android:paddingBottom="4dp"
-                android:text="YOUR LIBRARY"
-                android:textColor="#F7F6FC"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="12dp"
-                android:text="अपनी playlists और local media एक जगह रखें।"
-                android:textColor="#A5A6B3"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/import_playlist_button"
-                    android:layout_width="0dp"
-                    android:layout_height="52dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/ui_button_primary"
-                    android:text="IMPORT M3U"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <Space
-                    android:layout_width="10dp"
-                    android:layout_height="1dp" />
-
-                <Button
-                    android:id="@+id/import_file_button"
-                    android:layout_width="0dp"
-                    android:layout_height="52dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/ui_button_secondary"
-                    android:text="LOCAL FILES"
-                    android:textAllCaps="false"
-                    android:textColor="#F3F1FC"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="22dp"
-                android:paddingBottom="10dp"
-                android:text="BROWSE CATEGORIES"
-                android:textColor="#B4A7FF"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.14" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/live_sports_button"
-                    android:layout_width="0dp"
-                    android:layout_height="78dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/ui_category_card"
-                    android:gravity="bottom|start"
-                    android:padding="13dp"
-                    android:text="◉  LIVE TV &amp; SPORTS"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <Space
-                    android:layout_width="9dp"
-                    android:layout_height="1dp" />
-
-                <Button
-                    android:id="@+id/movies_button"
-                    android:layout_width="0dp"
-                    android:layout_height="78dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/ui_category_card_alt"
-                    android:gravity="bottom|start"
-                    android:padding="13dp"
-                    android:text="▣  MOVIES &amp; SERIES"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <Button
-                android:id="@+id/iptv_button"
-                android:layout_width="match_parent"
-                android:layout_height="58dp"
-                android:layout_marginTop="9dp"
-                android:background="@drawable/ui_button_primary"
-                android:gravity="center_vertical|start"
-                android:paddingStart="16dp"
-                android:text="▣   IPTV  •  LIVE CHANNELS"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="22dp"
-                android:paddingBottom="8dp"
-                android:text="ADVANCED"
-                android:textColor="#B4A7FF"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.14" />
-
-            <Button
-                android:id="@+id/drm_button"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:background="@drawable/ui_button_secondary"
-                android:text="DRM SETTINGS"
-                android:textAllCaps="false"
-                android:textColor="#F3F1FC"
-                android:textSize="12sp"
-                android:textStyle="bold" />
         </LinearLayout>
     </ScrollView>
+
+    <LinearLayout
+        android:id="@+id/bottom_navigation"
+        android:layout_width="match_parent"
+        android:layout_height="68dp"
+        android:layout_gravity="bottom"
+        android:background="#191B23"
+        android:elevation="12dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp">
+
+        <Button
+            android:id="@+id/nav_home"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="⌂\nHOME"
+            android:textAllCaps="false"
+            android:textColor="#B4A7FF"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/nav_live_tv"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="◉\nLIVE TV"
+            android:textAllCaps="false"
+            android:textColor="#F3F1FC"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/nav_movies"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="▣\nMOVIES"
+            android:textAllCaps="false"
+            android:textColor="#F3F1FC"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/nav_series"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="▤\nSERIES"
+            android:textAllCaps="false"
+            android:textColor="#F3F1FC"
+            android:textSize="11sp" />
+    </LinearLayout>
 </FrameLayout>

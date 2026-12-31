@@ -288,21 +288,37 @@ class MainActivity : AppCompatActivity() {
             // Stop any periodic phone-library health checker left by an older APK.
             cancelUniqueWork("universal_player_link_health_check")
         }
-        findViewById<Button>(R.id.import_playlist_button).setOnClickListener {
-            playlistPicker.launch(arrayOf("audio/x-mpegurl","application/vnd.apple.mpegurl","application/x-mpegURL","text/plain","*/*"))
-        }
-        findViewById<Button>(R.id.import_file_button).setOnClickListener { showLocalFiles() }
-        findViewById<Button>(R.id.live_sports_button).setOnClickListener {
-            status.text = "Live TV & Sports कैटलॉग लोड हो रहा है…"
-            refreshRemoteMediaCatalog {
-                status.text = "Live TV & Sports तैयार है।"
-                showRemoteMediaGrid("Live TV & Sports")
+        findViewById<ImageButton>(R.id.home_menu_button).setOnClickListener { showAppDrawer() }
+        findViewById<Button>(R.id.nav_home).setOnClickListener { navigateBrowseTab("Home") }
+        findViewById<Button>(R.id.nav_live_tv).setOnClickListener { navigateBrowseTab("Live TV") }
+        findViewById<Button>(R.id.nav_movies).setOnClickListener { navigateBrowseTab("Movies") }
+        findViewById<Button>(R.id.nav_series).setOnClickListener { navigateBrowseTab("Series") }
+
+        // Horizontal swipes move between the four browse destinations while vertical
+        // gestures remain owned by the ScrollView.
+        var swipeStartX = 0f
+        var swipeStartY = 0f
+        rootScroll.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    swipeStartX = event.x
+                    swipeStartY = event.y
+                    false
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val dx = event.x - swipeStartX
+                    val dy = event.y - swipeStartY
+                    if (kotlin.math.abs(dx) > dp(72) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f) {
+                        val tabs = listOf("Home", "Live TV", "Movies", "Series")
+                        val current = tabs.indexOf(activeBrowseTab).coerceAtLeast(0)
+                        val next = (current + if (dx < 0) 1 else -1).coerceIn(0, tabs.lastIndex)
+                        if (next != current) navigateBrowseTab(tabs[next])
+                    }
+                    false
+                }
+                else -> false
             }
         }
-        findViewById<Button>(R.id.movies_button).setOnClickListener { showMediaCategories() }
-        findViewById<Button>(R.id.iptv_button).setOnClickListener { showIptvCategories() }
-        findViewById<Button>(R.id.drm_button).setOnClickListener { showDrmSettings() }
-        findViewById<ImageButton>(R.id.home_menu_button).setOnClickListener { showAppDrawer() }
         handleIncomingVideoIntent(intent)
         // The app reads only the centrally verified online IPTV catalog.
         checkOnlineCatalogUpdates()
@@ -551,6 +567,69 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private var activeBrowseTab: String = "Home"
+
+    private fun navigateBrowseTab(tab: String) {
+        activeBrowseTab = tab
+        val navIds = mapOf(
+            "Home" to R.id.nav_home,
+            "Live TV" to R.id.nav_live_tv,
+            "Movies" to R.id.nav_movies,
+            "Series" to R.id.nav_series
+        )
+        navIds.forEach { (name, id) ->
+            findViewById<Button>(id)?.setTextColor(
+                if (name == tab) 0xFFB4A7FF.toInt() else 0xFFF3F1FC.toInt()
+            )
+        }
+        rootScroll.animate().cancel()
+        rootScroll.translationX = 0f
+        rootScroll.animate().translationX(if (tab == "Home") dp(18).toFloat() else -dp(18).toFloat())
+            .setDuration(110).withEndAction { rootScroll.translationX = 0f }.start()
+
+        when (tab) {
+            "Home" -> {
+                rootScroll.visibility = View.VISIBLE
+                rootScroll.smoothScrollTo(0, 0)
+            }
+            "Live TV" -> {
+                status.text = "Live TV कैटलॉग लोड हो रहा है…"
+                refreshRemoteMediaCatalog {
+                    status.text = "Live TV तैयार है।"
+                    showRemoteMediaGrid("Live TV & Sports")
+                }
+            }
+            "Movies" -> showMediaCategories()
+            "Series" -> {
+                refreshRemoteMediaCatalog { showRemoteMediaGrid("Series") }
+            }
+        }
+    }
+
+    private fun showOpenUrlDialog() {
+        val field = EditText(this).apply {
+            hint = "https://example.com/video.m3u8"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(true)
+            setTextColor(0xFFF6F4FC.toInt())
+            setHintTextColor(0xFF8D90A0.toInt())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("OPEN URL")
+            .setMessage("वीडियो या स्ट्रीम का URL डालें।")
+            .setView(field)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("PLAY") { _, _ ->
+                val value = field.text.toString().trim()
+                if (value.startsWith("https://", true) || value.startsWith("http://", true)) {
+                    setPlayerOnlyVisible(true)
+                    play(Uri.parse(value), null)
+                } else {
+                    Toast.makeText(this, "कृपया valid http/https URL डालें।", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
     private fun showAppDrawer() {
         val drawer = Dialog(this)
         val panel = LinearLayout(this).apply {
@@ -594,6 +673,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(12), dp(4), 0, dp(18))
         })
         item("⌂   Home", "Back to your entertainment library") { rootScroll.smoothScrollTo(0, 0) }
+        item("▶   Open URL", "Play a direct video or stream link") { showOpenUrlDialog() }
+        item("▣   Local Files", "Browse videos stored on this device") { showLocalFiles() }
+        item("☷   Import Playlist", "Import an M3U / M3U8 playlist") {
+            playlistPicker.launch(arrayOf("audio/x-mpegurl","application/vnd.apple.mpegurl","application/x-mpegURL","text/plain","*/*"))
+        }
+        item("◈   DRM Settings", "Configure authorized DRM playback") { showDrmSettings() }
         item("⚙   Settings", "Player, audio, subtitles, display and storage") {
             startActivity(android.content.Intent(this, PlayerSettingsActivity::class.java))
         }
@@ -2853,7 +2938,7 @@ class MainActivity : AppCompatActivity() {
         val feed = findViewById<LinearLayout>(R.id.home_feed_container)
         val handler = android.os.Handler(mainLooper)
         var pending: Runnable? = null
-        var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+        var selectedProvider = homeProviderPrefs.getString("selected_provider", "Castle TV") ?: "Castle TV"
         // Search remains available independently; provider choice controls homepage loading.
         var feedLoading = false
         var feedGeneration = 0
@@ -3219,14 +3304,18 @@ class MainActivity : AppCompatActivity() {
                     row(position, convertView)
             }
             providerSpinner.adapter = adapter
-            if (choices.none { it.name == selectedProvider }) selectedProvider = "All Providers"
+            if (choices.none { it.name == selectedProvider } || selectedProvider == "None" || selectedProvider == "All Providers") {
+                val castle = choices.firstOrNull { it.name.equals("Castle TV", ignoreCase = true) }
+                    ?: choices.firstOrNull { it.name.contains("castle", ignoreCase = true) }
+                selectedProvider = castle?.name ?: "All Providers"
+            }
             providerSpinner.setSelection(choices.indexOfFirst { it.name == selectedProvider }.coerceAtLeast(0), false)
             homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
             applyHomeMode()
             if (selectedProvider != "None" && homeProviderNames.isNotEmpty()) loadHomeFeed(false)
         }
 
-        // None is the first option in the existing provider selector.
+        // Castle TV is the preferred first-run homepage provider; None remains an explicit manual choice.
 
         providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
@@ -6886,7 +6975,7 @@ class MainActivity : AppCompatActivity() {
         val homeFeed = findViewById<View>(R.id.home_feed_container)
         val homeProvider = findViewById<View>(R.id.home_provider_spinner)
         val homeMode = findViewById<View>(R.id.home_mode_spinner)
-        val selectedHomeProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+        val selectedHomeProvider = homeProviderPrefs.getString("selected_provider", "Castle TV") ?: "Castle TV"
         homeMode.visibility = View.GONE
         homeSearch.visibility = View.VISIBLE
         homeResults.visibility = if (homeSearch.text.toString().isNotBlank()) View.VISIBLE else View.GONE
