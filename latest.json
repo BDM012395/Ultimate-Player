@@ -1,7 +1,7 @@
 {
-  "version": "0.9.21",
-  "versionCode": 62,
+  "version": "0.9.22",
+  "versionCode": 63,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.21/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.21:\\n• CloudStream-inspired redesigned home screen with clearer content discovery and navigation.\\n• Refreshed navigation drawer, settings, DRM settings, browser toolbar and player surfaces.\\n• Updated dark visual theme with purple accents.\\n• Existing package, namespace and NOVA stable signing identity remain unchanged."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.22/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.22:\\n• Castle TV is now the preferred homepage provider when installed.\\n• Swipe navigation and bottom tabs for Home, Live TV, Movies and Series.\\n• Settings, local files, Open URL, playlist import and DRM tools moved into the side menu.\\n• Existing package, namespace and NOVA stable signing identity remain unchanged."
 }
