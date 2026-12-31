@@ -334,8 +334,28 @@ object ExtensionRuntime {
     suspend fun resolve(providerName: String, mediaUrl: String): List<ResolvedStream> {
         val provider = findProvider(providerName)
         val loadResponse = loadProviderResponse(provider, mediaUrl)
-        val dataUrl = readProperty(loadResponse, "dataUrl") as? String
-            ?: throw IllegalStateException("Provider returned no playback data.")
+
+        // CloudStream-compatible providers do not all populate LoadResponse.dataUrl
+        // consistently. Prefer the dedicated playback payload, then the response URL,
+        // and finally the original provider URL. The provider's loadLinks() remains the
+        // authority for turning that payload into playable streams.
+        val dedicatedDataUrl = readProperty(loadResponse, "dataUrl") as? String
+        val dataUrl = sequenceOf(
+            dedicatedDataUrl,
+            readProperty(loadResponse, "url") as? String,
+            mediaUrl
+        ).filterNotNull().firstOrNull { candidate ->
+            candidate.isNotBlank() && !isInvalidProviderData(candidate)
+        } ?: throw IllegalStateException(
+            "Provider '$providerName' returned ${loadResponse.javaClass.simpleName} without usable playback data."
+        )
+
+        if (dataUrl != dedicatedDataUrl) {
+            android.util.Log.w(
+                "ExtensionRuntime",
+                "Provider '$providerName' omitted LoadResponse.dataUrl; using response/original URL fallback."
+            )
+        }
         return resolveDataUrl(providerName, dataUrl)
     }
 
