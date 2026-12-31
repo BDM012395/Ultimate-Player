@@ -344,8 +344,8 @@ object ExtensionRuntime {
             dedicatedDataUrl,
             readProperty(loadResponse, "url") as? String,
             mediaUrl
-        ).firstOrNull { candidate ->
-            !candidate.isNullOrBlank() && !isInvalidProviderData(candidate)
+        ).filterNotNull().firstOrNull { candidate ->
+            candidate.isNotBlank() && !isInvalidProviderData(candidate)
         } ?: throw IllegalStateException(
             "Provider '$providerName' returned ${loadResponse.javaClass.simpleName} without usable playback data."
         )
