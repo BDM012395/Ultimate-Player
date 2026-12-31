@@ -718,8 +718,16 @@ class MainActivity : AppCompatActivity() {
         if (getSharedPreferences("catalog_admin_settings", MODE_PRIVATE).contains("encrypted_admin_key")) {
             item("⇥   Admin Logout", "Remove saved admin access from this device") { confirmAdminLogout() }
         }
-        item("ⓘ   App Updates & About", "Version, latest APK and update information") { showAboutScreen() }
-        drawer.setContentView(panel)
+        item("⇧   Check for Updates", "Check the latest version and download the official update") { showAboutScreen() }
+        // Keep the drawer usable on shorter screens: all menu entries, including
+        // update access, remain reachable through vertical scrolling.
+        val drawerScroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(panel, ScrollView.LayoutParams(-1, -2))
+        }
+        drawer.setContentView(drawerScroll)
         drawer.window?.let { window ->
             window.setBackgroundDrawableResource(android.R.color.transparent)
             window.setGravity(android.view.Gravity.START)
