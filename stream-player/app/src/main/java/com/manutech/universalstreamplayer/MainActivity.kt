@@ -5025,6 +5025,7 @@ class MainActivity : AppCompatActivity() {
             text = "PLAY"
             setOnClickListener {
                 detailDialog.dismiss()
+                closeMediaBrowserScreen()
                 stopPreviousPlaybackForIncomingLink()
                 setPlayerOnlyVisible(true)
                 if (entry.playbackConfigId.isNotBlank()) fetchAndPlayPrivatePackage(entry.playbackConfigId, entry.title)
@@ -6993,6 +6994,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopPlaybackAndReturnHome() {
+        closeMediaBrowserScreen()
         playbackRequestGeneration++
         player?.let { exo ->
             exo.playWhenReady = false
