@@ -1,7 +1,7 @@
 {
-  "version": "0.9.23",
-  "versionCode": 64,
+  "version": "0.9.24",
+  "versionCode": 65,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.23/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.23:\\n• Castle TV is now the preferred homepage provider when installed.\\n• Swipe navigation and bottom tabs for Home, Live TV, Movies and Series.\\n• Settings, local files, Open URL, playlist import and DRM tools moved into the side menu.\\n• Existing package, namespace and NOVA stable signing identity remain unchanged."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.24/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.24:\\n• Fixed vertical scrolling in the side menu so every menu item is reachable.\\n• Added a clearly visible Check for Updates menu option.\\n• Existing package, namespace and NOVA stable signing identity remain unchanged."
 }
