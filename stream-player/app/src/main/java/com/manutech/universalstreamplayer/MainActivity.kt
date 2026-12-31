@@ -1406,15 +1406,35 @@ class MainActivity : AppCompatActivity() {
                     "$series  ·  S${season} E${episode}"
                 } else item.optString("title", "Untitled")
             }
-            fun render() {
+            fun seriesFolderName(row: CatalogRow): String {
+                val explicit = row.item.optString("seriesName").trim()
+                if (explicit.isNotBlank()) return explicit
+                val title = row.item.optString("title").trim()
+                val separators = listOf(" · ", " • ", " | ", " — ", " – ", " - ")
+                return separators.firstNotNullOfOrNull { sep ->
+                    title.indexOf(sep).takeIf { it > 0 }?.let { title.substring(0, it).trim() }
+                } ?: title.replace(Regex("(?i)\\s+s[0-9]{1,2}\\s*e[0-9]{1,3}.*$"), "")
+                    .trim().ifBlank { title }
+            }
+            fun visibleRows(): List<CatalogRow> {
                 val query = search.text.toString().trim()
                 val selected = filter.selectedItemPosition
-                val visible = rows.filter { row ->
+                val filtered = rows.filter { row ->
                     categoryMatches(row, selected) &&
                         (query.isBlank() || listOf(rowPrimary(row), row.item.optString("title"),
                             row.item.optString("seriesName"), categoryTitle(row.category))
                             .any { it.contains(query, true) })
-                }.sortedWith(compareBy<CatalogRow>({ categoryTitle(it.category) }, { rowPrimary(it).lowercase() }))
+                }
+                if (selected == 2 && query.isBlank()) {
+                    return filtered.groupBy(::seriesFolderName).toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                        .values.mapNotNull { it.firstOrNull() }
+                }
+                return filtered.sortedWith(compareBy<CatalogRow>({ categoryTitle(it.category) }, { rowPrimary(it).lowercase() }))
+            }
+            fun render() {
+                val visible = visibleRows()
+                val selected = filter.selectedItemPosition
+                val query = search.text.toString().trim()
                 list.adapter = object : android.widget.BaseAdapter() {
                     override fun getCount() = visible.size
                     override fun getItem(position: Int) = visible[position]
@@ -1428,16 +1448,22 @@ class MainActivity : AppCompatActivity() {
                             setPadding(dp(12), dp(10), dp(12), dp(10))
                         }
                         cell.removeAllViews()
+                        val folder = selected == 2 && query.isBlank()
+                        val heading = if (folder) seriesFolderName(row) else rowPrimary(row)
                         cell.addView(TextView(this@MainActivity).apply {
-                            text = rowPrimary(row)
+                            text = (if (folder) "📁  " else "") + heading
                             textSize = 16f
                             setTypeface(typeface, android.graphics.Typeface.BOLD)
                             setTextColor(0xFFFFFFFF.toInt())
                         })
-                        val detail = if (row.category == "series" && item.optString("seriesName").isNotBlank())
-                            item.optString("title") else item.optString("description").take(90)
+                        val detail = if (folder) {
+                            val entries = rows.filter { it.category == "series" && seriesFolderName(it).equals(heading, true) }
+                            val seasons = entries.map { it.item.optString("seasonName").ifBlank { "Season " + it.item.optString("season").ifBlank { "1" } } }.distinct()
+                            "${seasons.size} Season(s)  ·  ${entries.size} Episode(s)  ·  Open folder"
+                        } else if (row.category == "series" && item.optString("seriesName").isNotBlank()) item.optString("title")
+                        else item.optString("description").take(90)
                         cell.addView(TextView(this@MainActivity).apply {
-                            text = listOf(if (enabled) "● ENABLED" else "● DISABLED", categoryTitle(row.category), detail)
+                            text = if (folder) detail else listOf(if (enabled) "● ENABLED" else "● DISABLED", categoryTitle(row.category), detail)
                                 .filter { it.isNotBlank() }.joinToString("  ·  ")
                             textSize = 12f
                             setTextColor(if (enabled) 0xFF9CCC65.toInt() else 0xFFFF8A80.toInt())
@@ -1457,15 +1483,34 @@ class MainActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
             list.setOnItemClickListener { _, _, position, _ ->
-                val query = search.text.toString().trim()
+                val visible = visibleRows()
                 val selected = filter.selectedItemPosition
-                val visible = rows.filter { row ->
-                    categoryMatches(row, selected) &&
-                        (query.isBlank() || listOf(rowPrimary(row), row.item.optString("title"),
-                            row.item.optString("seriesName"), categoryTitle(row.category))
-                            .any { it.contains(query, true) })
-                }.sortedWith(compareBy<CatalogRow>({ categoryTitle(it.category) }, { rowPrimary(it).lowercase() }))
-                visible.getOrNull(position)?.let { showAdminItemActions(endpoint, key, catalog, categories, it.category, it.item, ::refreshList) }
+                val row = visible.getOrNull(position) ?: return@setOnItemClickListener
+                if (selected == 2 && search.text.isBlank()) {
+                    val name = seriesFolderName(row)
+                    val entries = rows.filter { it.category == "series" && seriesFolderName(it).equals(name, true) }
+                    val seasons = entries.groupBy { it.item.optString("seasonName").ifBlank { "Season " + it.item.optString("season").ifBlank { "1" } } }
+                        .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                    val seasonNames = seasons.keys.toList()
+                    AlertDialog.Builder(this@MainActivity).setTitle("📁 $name")
+                        .setItems(seasonNames.map { season -> "$season  ·  ${seasons[season].orEmpty().size} Episodes" }.toTypedArray()) { _, seasonIndex ->
+                            val seasonName = seasonNames[seasonIndex]
+                            val seasonEntries = seasons[seasonName].orEmpty().sortedWith(compareBy({ it.item.optInt("episode", Int.MAX_VALUE) }, { it.item.optString("title").lowercase() }))
+                            val labels = seasonEntries.map { episode ->
+                                val item = episode.item
+                                val number = item.optString("episode").ifBlank { "?" }
+                                val title = item.optString("episodeTitle").ifBlank { item.optString("title") }
+                                "${if (item.optBoolean("enabled", true)) "🟢" else "🔴"}  Episode $number  ·  $title"
+                            }.toTypedArray()
+                            AlertDialog.Builder(this@MainActivity).setTitle("$name  ·  $seasonName")
+                                .setItems(labels) { _, episodeIndex ->
+                                    val episode = seasonEntries[episodeIndex]
+                                    showAdminItemActions(endpoint, key, catalog, categories, episode.category, episode.item, ::refreshList)
+                                }.setNegativeButton("BACK", null).show()
+                        }.setNegativeButton("CLOSE", null).show()
+                } else {
+                    showAdminItemActions(endpoint, key, catalog, categories, row.category, row.item, ::refreshList)
+                }
             }
             dialog.show()
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
