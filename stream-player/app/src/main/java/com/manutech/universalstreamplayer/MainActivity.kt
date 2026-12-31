@@ -288,21 +288,37 @@ class MainActivity : AppCompatActivity() {
             // Stop any periodic phone-library health checker left by an older APK.
             cancelUniqueWork("universal_player_link_health_check")
         }
-        findViewById<Button>(R.id.import_playlist_button).setOnClickListener {
-            playlistPicker.launch(arrayOf("audio/x-mpegurl","application/vnd.apple.mpegurl","application/x-mpegURL","text/plain","*/*"))
-        }
-        findViewById<Button>(R.id.import_file_button).setOnClickListener { showLocalFiles() }
-        findViewById<Button>(R.id.live_sports_button).setOnClickListener {
-            status.text = "Live TV & Sports कैटलॉग लोड हो रहा है…"
-            refreshRemoteMediaCatalog {
-                status.text = "Live TV & Sports तैयार है।"
-                showRemoteMediaGrid("Live TV & Sports")
+        findViewById<ImageButton>(R.id.home_menu_button).setOnClickListener { showAppDrawer() }
+        findViewById<Button>(R.id.nav_home).setOnClickListener { navigateBrowseTab("Home") }
+        findViewById<Button>(R.id.nav_live_tv).setOnClickListener { navigateBrowseTab("Live TV") }
+        findViewById<Button>(R.id.nav_movies).setOnClickListener { navigateBrowseTab("Movies") }
+        findViewById<Button>(R.id.nav_series).setOnClickListener { navigateBrowseTab("Series") }
+
+        // Horizontal swipes move between the four browse destinations while vertical
+        // gestures remain owned by the ScrollView.
+        var swipeStartX = 0f
+        var swipeStartY = 0f
+        rootScroll.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    swipeStartX = event.x
+                    swipeStartY = event.y
+                    false
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val dx = event.x - swipeStartX
+                    val dy = event.y - swipeStartY
+                    if (kotlin.math.abs(dx) > dp(72) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f) {
+                        val tabs = listOf("Home", "Live TV", "Movies", "Series")
+                        val current = tabs.indexOf(activeBrowseTab).coerceAtLeast(0)
+                        val next = (current + if (dx < 0) 1 else -1).coerceIn(0, tabs.lastIndex)
+                        if (next != current) navigateBrowseTab(tabs[next])
+                    }
+                    false
+                }
+                else -> false
             }
         }
-        findViewById<Button>(R.id.movies_button).setOnClickListener { showMediaCategories() }
-        findViewById<Button>(R.id.iptv_button).setOnClickListener { showIptvCategories() }
-        findViewById<Button>(R.id.drm_button).setOnClickListener { showDrmSettings() }
-        findViewById<ImageButton>(R.id.home_menu_button).setOnClickListener { showAppDrawer() }
         handleIncomingVideoIntent(intent)
         // The app reads only the centrally verified online IPTV catalog.
         checkOnlineCatalogUpdates()
@@ -549,6 +565,45 @@ class MainActivity : AppCompatActivity() {
         if (current != tags) androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
             androidx.core.os.LocaleListCompat.forLanguageTags(tags)
         )
+    }
+
+    private var activeBrowseTab: String = "Home"
+
+    private fun navigateBrowseTab(tab: String) {
+        activeBrowseTab = tab
+        val navIds = mapOf(
+            "Home" to R.id.nav_home,
+            "Live TV" to R.id.nav_live_tv,
+            "Movies" to R.id.nav_movies,
+            "Series" to R.id.nav_series
+        )
+        navIds.forEach { (name, id) ->
+            findViewById<Button>(id)?.setTextColor(
+                if (name == tab) 0xFFB4A7FF.toInt() else 0xFFF3F1FC.toInt()
+            )
+        }
+        rootScroll.animate().cancel()
+        rootScroll.translationX = 0f
+        rootScroll.animate().translationX(if (tab == "Home") dp(18).toFloat() else -dp(18).toFloat())
+            .setDuration(110).withEndAction { rootScroll.translationX = 0f }.start()
+
+        when (tab) {
+            "Home" -> {
+                rootScroll.visibility = View.VISIBLE
+                rootScroll.smoothScrollTo(0, 0)
+            }
+            "Live TV" -> {
+                status.text = "Live TV कैटलॉग लोड हो रहा है…"
+                refreshRemoteMediaCatalog {
+                    status.text = "Live TV तैयार है।"
+                    showRemoteMediaGrid("Live TV & Sports")
+                }
+            }
+            "Movies" -> showMediaCategories()
+            "Series" -> {
+                refreshRemoteMediaCatalog { showRemoteMediaGrid("Series") }
+            }
+        }
     }
 
     private fun showOpenUrlDialog() {
