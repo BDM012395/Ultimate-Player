@@ -1662,6 +1662,30 @@ class MainActivity : AppCompatActivity() {
             hint = "Rating (optional)"
             setText(editing?.second?.optString("rating") ?: "")
         }
+        val industry = EditText(this).apply {
+            hint = "Industry (e.g. Bollywood, Hollywood, South Indian)"
+            setText(editing?.second?.optString("industry") ?: "")
+        }
+        val language = EditText(this).apply {
+            hint = "Language(s), comma separated (e.g. Hindi, Tamil)"
+            setText(editing?.second?.optString("language") ?: "")
+        }
+        val country = EditText(this).apply {
+            hint = "Country / origin (e.g. India, Korea, USA)"
+            setText(editing?.second?.optString("country") ?: "")
+        }
+        val tags = EditText(this).apply {
+            hint = "Extra genres / collections / tags, comma separated"
+            setText(editing?.second?.optString("tags") ?: "")
+        }
+        val featured = android.widget.CheckBox(this).apply {
+            text = "Featured on Home"
+            isChecked = editing?.second?.optBoolean("featured", false) ?: false
+        }
+        val trending = android.widget.CheckBox(this).apply {
+            text = "Trending"
+            isChecked = editing?.second?.optBoolean("trending", false) ?: false
+        }
         val mimeType = EditText(this).apply {
             hint = "MIME type (optional, e.g. application/dash+xml)"
             setText(prefill?.optString("mimeType")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("mimeType").orEmpty())
@@ -1712,6 +1736,7 @@ class MainActivity : AppCompatActivity() {
             addView(detectMetadata)
             addView(metadataStatus)
             addView(poster); addView(description); addView(year); addView(genre); addView(rating)
+            addView(industry); addView(language); addView(country); addView(tags); addView(featured); addView(trending)
             addView(mimeType); addView(headersJson); addView(drmJson)
             addView(TextView(this@MainActivity).apply {
                 text = "Security: this catalog is public. Never enter ClearKey values, content keys, passwords, or private tokens here."
@@ -1787,6 +1812,16 @@ class MainActivity : AppCompatActivity() {
                                     if (genreText.isNotBlank()) saved.put("genre", genreText) else saved.remove("genre")
                                     val ratingText = rating.text.toString().trim()
                                     if (ratingText.isNotBlank()) saved.put("rating", ratingText) else saved.remove("rating")
+                                    fun saveOptionalText(field: String, value: String) {
+                                        val clean = value.trim()
+                                        if (clean.isNotBlank()) saved.put(field, clean) else saved.remove(field)
+                                    }
+                                    saveOptionalText("industry", industry.text.toString())
+                                    saveOptionalText("language", language.text.toString())
+                                    saveOptionalText("country", country.text.toString())
+                                    saveOptionalText("tags", tags.text.toString())
+                                    saved.put("featured", featured.isChecked)
+                                    saved.put("trending", trending.isChecked)
                                     if (editing != null && editing.first != targetId) {
                                         for (i in 0 until categories.length()) {
                                             val group = categories.optJSONObject(i) ?: continue
