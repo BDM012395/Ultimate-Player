@@ -1,7 +1,7 @@
 {
-  "version": "0.9.24",
-  "versionCode": 65,
+  "version": "0.9.25",
+  "versionCode": 66,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.24/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.24:\\n• Fixed vertical scrolling in the side menu so every menu item is reachable.\\n• Added a clearly visible Check for Updates menu option.\\n• Existing package, namespace and NOVA stable signing identity remain unchanged."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.25/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.25:\n• Movies tab now opens only the Movies catalog directly.\n• Series remain exclusively in the Series tab with Series → Season → Episode navigation.\n• Preserved the existing app package, namespace and NOVA stable signing identity."
 }
