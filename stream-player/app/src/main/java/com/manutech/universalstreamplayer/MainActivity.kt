@@ -506,7 +506,7 @@ class MainActivity : AppCompatActivity() {
             action == android.content.Intent.ACTION_SEND ||
             action == android.content.Intent.ACTION_SEND_MULTIPLE) {
             if (sharedUri == null) {
-                val detail = "An external app opened Ultimate Player Admin but did not provide a media URL (action=$action, type=${incoming.type ?: "none"})."
+                val detail = "An external app opened Ultimate Player but did not provide a media URL (action=$action, type=${incoming.type ?: "none"})."
                 status.text = detail
                 android.util.Log.e("UniversalPlayerIntent", "$detail extras=${incoming.extras?.keySet()?.joinToString() ?: "none"}")
                 Toast.makeText(this, "वीडियो लिंक नहीं मिली। Share/Open with में URL भेजें।", Toast.LENGTH_LONG).show()
@@ -1945,7 +1945,7 @@ class MainActivity : AppCompatActivity() {
         val installedVersion = info.versionName ?: "Unknown"
         val installedCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 20, 28, 8) }
-        panel.addView(TextView(this).apply { text = "ULTIMATE PLAYER ADMIN"; textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(android.graphics.Color.WHITE) })
+        panel.addView(TextView(this).apply { text = "ULTIMATE PLAYER"; textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(android.graphics.Color.WHITE) })
         panel.addView(TextView(this).apply { text = "Installed Version: $installedVersion (Build $installedCode)"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 10, 0, 8) })
         val latestStatus = TextView(this).apply { text = "Latest Available Version: Tap Check for Updates"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 4, 0, 12) }
         panel.addView(latestStatus)
@@ -1963,13 +1963,13 @@ class MainActivity : AppCompatActivity() {
         panel.addView(Button(this).apply {
             text = "SHARE APP"
             setOnClickListener {
-                val downloadLink = "https://github.com/BDM012395/Ultimate-Player/releases/latest/download/Universal-Player-v0.7.1.apk"
+                val downloadLink = "https://github.com/BDM012395/Ultimate-Player/releases/latest/download/Ultimate-Player.apk"
                 val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Ultimate Player Admin")
-                    putExtra(android.content.Intent.EXTRA_TEXT, "Download Ultimate Player Admin:\n$downloadLink")
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Ultimate Player")
+                    putExtra(android.content.Intent.EXTRA_TEXT, "Download Ultimate Player:\n$downloadLink")
                 }
-                startActivity(android.content.Intent.createChooser(sendIntent, "Share Ultimate Player Admin"))
+                startActivity(android.content.Intent.createChooser(sendIntent, "Share Ultimate Player"))
             }
         })
         val aboutDialog = AlertDialog.Builder(this).setTitle("About").setView(panel).setPositiveButton("CLOSE", null).create()
@@ -2006,7 +2006,7 @@ class MainActivity : AppCompatActivity() {
                     setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                     setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
                     setRequestProperty("Pragma", "no-cache")
-                    setRequestProperty("User-Agent", "UniversalPlayer-UpdateChecker")
+                    setRequestProperty("User-Agent", "UltimatePlayer-UpdateChecker")
                 }
                 val responseCode = connection.responseCode
                 if (responseCode !in 200..299) {
@@ -2061,19 +2061,19 @@ class MainActivity : AppCompatActivity() {
     private fun downloadAndInstallUpdate(apkUrl: String, button: Button, statusView: TextView) {
         button.isEnabled = false
         button.text = "DOWNLOADING..."
-        statusView.append("\\nDownloading update inside Ultimate Player Admin...")
+        statusView.append("\\nDownloading update inside Ultimate Player...")
         Thread {
             var connection: HttpURLConnection? = null
             try {
                 val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
-                val apkFile = java.io.File(updatesDir, "Universal-Player-update.apk")
+                val apkFile = java.io.File(updatesDir, "Ultimate-Player-update.apk")
                 connection = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = true
                     connectTimeout = 20000
                     readTimeout = 60000
                     useCaches = false
-                    setRequestProperty("User-Agent", "UniversalPlayer-Updater")
+                    setRequestProperty("User-Agent", "UltimatePlayer-Updater")
                 }
                 val response = connection.responseCode
                 if (response !in 200..299) throw java.io.IOException("APK download HTTP $response")
@@ -7104,7 +7104,7 @@ class MainActivity : AppCompatActivity() {
             .put("clearKey", currentPlaybackClearKey)
         val clipboardText = "NOVA_PLAYBACK_V1:" + payload.toString()
         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Ultimate Player Admin playback package", clipboardText))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Ultimate Player playback package", clipboardText))
         val details = buildList {
             add("Video URL")
             if (currentPlaybackHeaders.isNotEmpty()) add("request headers")
