@@ -4583,7 +4583,6 @@ class MainActivity : AppCompatActivity() {
             }
             scroll.addView(list)
             root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            root.addView(Button(this).apply { text = "CLOSE"; setOnClickListener { navigateBrowseTab("Home") } })
             showMediaBrowserScreen(root)
             return
         }
@@ -4937,8 +4936,6 @@ class MainActivity : AppCompatActivity() {
             scroll.addView(grid)
             root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        root.addView(Button(this).apply { text = "CLOSE"; setOnClickListener { navigateBrowseTab("Home") } },
-            LinearLayout.LayoutParams(-1, -2))
         showMediaBrowserScreen(root)
     }
 
