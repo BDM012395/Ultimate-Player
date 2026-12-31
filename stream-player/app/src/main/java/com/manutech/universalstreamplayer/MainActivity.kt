@@ -1357,29 +1357,126 @@ class MainActivity : AppCompatActivity() {
             else -> id
         }
         fun refreshList() {
-            val rows = mutableListOf<Pair<String, JSONObject>>()
+            data class CatalogRow(val category: String, val item: JSONObject)
+            val rows = mutableListOf<CatalogRow>()
             for (i in 0 until categories.length()) {
                 val group = categories.optJSONObject(i) ?: continue
                 val items = group.optJSONArray("items") ?: JSONArray()
-                for (j in 0 until items.length()) rows.add(group.optString("id") to items.getJSONObject(j))
+                for (j in 0 until items.length()) items.optJSONObject(j)?.let { rows.add(CatalogRow(group.optString("id"), it)) }
             }
-            val labels = rows.map { (category, item) ->
-                val enabled = item.optBoolean("enabled", true)
-                (if (enabled) "🟢 ENABLED  ·  " else "🔴 DISABLED  ·  ") +
-                    item.optString("title") + "  ·  " + categoryTitle(category)
-            }.toTypedArray()
-            AlertDialog.Builder(this)
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18), dp(10), dp(18), dp(4))
+            }
+            val search = EditText(this).apply {
+                hint = "Search title, series, season or episode"
+                setSingleLine(true)
+                inputType = InputType.TYPE_CLASS_TEXT
+            }
+            val filter = Spinner(this)
+            val filterLabels = listOf("All categories", "Movies", "Series", "Live TV & Sports")
+            filter.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, filterLabels)
+            root.addView(search, LinearLayout.LayoutParams(-1, dp(48)))
+            root.addView(filter, LinearLayout.LayoutParams(-1, dp(48)))
+            val list = ListView(this).apply {
+                divider = android.graphics.drawable.ColorDrawable(0x33444444)
+                dividerHeight = dp(1)
+                isFastScrollEnabled = true
+            }
+            root.addView(list, LinearLayout.LayoutParams(-1, dp(440)))
+            val dialog = AlertDialog.Builder(this)
                 .setTitle("ONLINE CATALOG  ·  ${rows.size} LINKS")
-                .setItems(labels) { _, which ->
-                    val (category, item) = rows[which]
-                    showAdminItemActions(endpoint, key, catalog, categories, category, item, ::refreshList)
-                }
-                .setNeutralButton("+ ADD LINK") { _, _ ->
-                    showAdminItemForm(endpoint, key, catalog, categories, null, ::refreshList)
-                }
-                .setPositiveButton("PUBLISH") { _, _ -> publishAdminCatalog(endpoint, key, catalog, ::refreshList) }
+                .setView(root)
+                .setNeutralButton("+ ADD LINK", null)
+                .setPositiveButton("PUBLISH", null)
                 .setNegativeButton("CLOSE", null)
-                .show()
+                .create()
+            fun categoryMatches(row: CatalogRow, selected: Int): Boolean = when (selected) {
+                1 -> row.category == "movies"
+                2 -> row.category == "series"
+                3 -> row.category == "videos"
+                else -> true
+            }
+            fun rowPrimary(row: CatalogRow): String {
+                val item = row.item
+                val series = item.optString("seriesName").trim()
+                return if (row.category == "series" && series.isNotBlank()) {
+                    val season = item.optInt("season", 0)
+                    val episode = item.optInt("episode", 0)
+                    "$series  ·  S${season} E${episode}"
+                } else item.optString("title", "Untitled")
+            }
+            fun render() {
+                val query = search.text.toString().trim()
+                val selected = filter.selectedItemPosition
+                val visible = rows.filter { row ->
+                    categoryMatches(row, selected) &&
+                        (query.isBlank() || listOf(rowPrimary(row), row.item.optString("title"),
+                            row.item.optString("seriesName"), categoryTitle(row.category))
+                            .any { it.contains(query, true) })
+                }.sortedWith(compareBy<CatalogRow>({ categoryTitle(it.category) }, { rowPrimary(it).lowercase() }))
+                list.adapter = object : android.widget.BaseAdapter() {
+                    override fun getCount() = visible.size
+                    override fun getItem(position: Int) = visible[position]
+                    override fun getItemId(position: Int) = position.toLong()
+                    override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup?): android.view.View {
+                        val row = visible[position]
+                        val item = row.item
+                        val enabled = item.optBoolean("enabled", true)
+                        val cell = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(12), dp(10), dp(12), dp(10))
+                        }
+                        cell.removeAllViews()
+                        cell.addView(TextView(this@MainActivity).apply {
+                            text = rowPrimary(row)
+                            textSize = 16f
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            setTextColor(0xFFFFFFFF.toInt())
+                        })
+                        val detail = if (row.category == "series" && item.optString("seriesName").isNotBlank())
+                            item.optString("title") else item.optString("description").take(90)
+                        cell.addView(TextView(this@MainActivity).apply {
+                            text = listOf(if (enabled) "● ENABLED" else "● DISABLED", categoryTitle(row.category), detail)
+                                .filter { it.isNotBlank() }.joinToString("  ·  ")
+                            textSize = 12f
+                            setTextColor(if (enabled) 0xFF9CCC65.toInt() else 0xFFFF8A80.toInt())
+                        })
+                        return cell
+                    }
+                }
+                dialog.setTitle("ONLINE CATALOG  ·  ${rows.size} LINKS  ·  ${visible.size} SHOWN")
+            }
+            filter.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) { render() }
+            }
+            search.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+            list.setOnItemClickListener { _, _, position, _ ->
+                val query = search.text.toString().trim()
+                val selected = filter.selectedItemPosition
+                val visible = rows.filter { row ->
+                    categoryMatches(row, selected) &&
+                        (query.isBlank() || listOf(rowPrimary(row), row.item.optString("title"),
+                            row.item.optString("seriesName"), categoryTitle(row.category))
+                            .any { it.contains(query, true) })
+                }.sortedWith(compareBy<CatalogRow>({ categoryTitle(it.category) }, { rowPrimary(it).lowercase() }))
+                visible.getOrNull(position)?.let { showAdminItemActions(endpoint, key, catalog, categories, it.category, it.item, ::refreshList) }
+            }
+            dialog.show()
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.dismiss()
+                showAdminItemForm(endpoint, key, catalog, categories, null, ::refreshList)
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                dialog.dismiss()
+                publishAdminCatalog(endpoint, key, catalog, ::refreshList)
+            }
+            render()
         }
         if (prefill != null) showAdminItemForm(endpoint, key, catalog, categories, null, ::refreshList, prefill)
         else refreshList()
