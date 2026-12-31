@@ -4660,7 +4660,7 @@ class MainActivity : AppCompatActivity() {
             val names = seasons.keys.toList()
             if (names.isEmpty()) {
                 AlertDialog.Builder(this).setTitle(seriesName).setMessage("इस Series में अभी कोई Season उपलब्ध नहीं है।")
-                    .setNegativeButton("BACK") { _, _ -> showSeriesFolderBrowser() }.setPositiveButton("CLOSE", null).show()
+                    .setNegativeButton("BACK") { _, _ -> showSeriesFolderBrowser(providerSection = providerSection) }.setPositiveButton("CLOSE", null).show()
                 return
             }
             // Use the first episode artwork as the season thumbnail so the season
@@ -4734,7 +4734,7 @@ class MainActivity : AppCompatActivity() {
                 })
                 row.setOnClickListener {
                     closeMediaBrowserScreen()
-                    showSeriesFolderBrowser(seriesName, name)
+                    showSeriesFolderBrowser(seriesName, name, providerSection)
                 }
                 seasonList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
@@ -4744,7 +4744,7 @@ class MainActivity : AppCompatActivity() {
                 text = "BACK"
                 setOnClickListener {
                     closeMediaBrowserScreen()
-                    showSeriesFolderBrowser()
+                    showSeriesFolderBrowser(providerSection = providerSection)
                 }
             })
             showMediaBrowserScreen(root)
@@ -4752,7 +4752,7 @@ class MainActivity : AppCompatActivity() {
         }
         val list = seasons[seasonName].orEmpty().sortedWith(compareBy<RemoteMediaEntry> { it.episode.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() })
         if (list.isEmpty()) {
-            AlertDialog.Builder(this).setTitle("$seriesName / $seasonName").setMessage("इस Season में अभी कोई Episode उपलब्ध नहीं है।").setNegativeButton("BACK") { _, _ -> showSeriesFolderBrowser(seriesName) }.setPositiveButton("CLOSE", null).show()
+            AlertDialog.Builder(this).setTitle("$seriesName / $seasonName").setMessage("इस Season में अभी कोई Episode उपलब्ध नहीं है।").setNegativeButton("BACK") { _, _ -> showSeriesFolderBrowser(seriesName, providerSection = providerSection) }.setPositiveButton("CLOSE", null).show()
             return
         }
 
@@ -4841,7 +4841,7 @@ class MainActivity : AppCompatActivity() {
             text = "BACK TO SEASONS"
             setOnClickListener {
                 closeMediaBrowserScreen()
-                showSeriesFolderBrowser(seriesName)
+                showSeriesFolderBrowser(seriesName, providerSection = providerSection)
             }
         })
         showMediaBrowserScreen(root)
