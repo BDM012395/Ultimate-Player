@@ -3662,8 +3662,11 @@ class MainActivity : AppCompatActivity() {
                             it.contains("series", true) || it.contains("webseries", true) ||
                                 it.contains("reality show", true) || it.contains("tv show", true)
                         }
-                        val isSeries = media.contains("SERIES") || media == "TV" || media.contains("EPISODE") || seriesSection ||
-                            sectionName.contains("series", true)
+                        // Genre/collection metadata is optional: it must never gate a catalog import.
+                        // CloudStream media type and explicit series section names determine the main catalog bucket.
+                        val isSeries = media.contains("SERIES") || media == "TV" || media.contains("EPISODE") ||
+                            media.contains("ANIME") || media.contains("CARTOON") || media.contains("SHOW") ||
+                            seriesSection || sectionName.contains("series", true)
                         val targetId = if (isSeries) "series" else if (media.contains("LIVE") || media.contains("CHANNEL") || media.contains("VIDEO")) "videos" else "movies"
                         val items = itemArrays.getValue(targetId)
                         if (!isSeries) {
