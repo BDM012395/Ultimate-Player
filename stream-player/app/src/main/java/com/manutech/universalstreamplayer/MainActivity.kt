@@ -3605,18 +3605,22 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val progress = AlertDialog.Builder(this).setTitle("BULK CATALOG SAVE")
-            .setMessage("Provider catalog लोड हो रहा है…").setCancelable(false).create()
+            .setMessage("Provider catalog और उसकी Collections लोड हो रही हैं…").setCancelable(false).create()
         progress.show()
         homeSearchExecutor.execute {
             try {
-                val found = linkedMapOf<String, ExtensionRuntime.HomePageItem>()
+                val found = linkedMapOf<String, Pair<ExtensionRuntime.HomePageItem, LinkedHashSet<String>>>()
                 var page = 1
                 var hasNext = true
                 while (hasNext && page <= 20) {
                     var sectionHasNext = false
                     ExtensionRuntime.getMainPageProgressive(providerName, page) { section ->
                         if (sectionName.isBlank() || section.name.equals(sectionName, true)) {
-                            section.items.forEach { found.putIfAbsent(it.url, it) }
+                            section.items.forEach { item ->
+                                val existing = found[item.url]
+                                if (existing == null) found[item.url] = item to linkedSetOf(section.name)
+                                else existing.second.add(section.name)
+                            }
                             sectionHasNext = sectionHasNext || section.hasNext
                         }
                     }
@@ -3638,19 +3642,36 @@ class MainActivity : AppCompatActivity() {
                     itemArrays[id] = group.optJSONArray("items") ?: JSONArray()
                 }
                 var saved = 0
+                var updated = 0
                 var skipped = 0
                 val failures = mutableListOf<String>()
-                candidates.forEachIndexed { index, item ->
+                fun mergeProviderSections(entry: JSONObject, incoming: List<String>): Boolean {
+                    val merged = linkedSetOf<String>()
+                    jsonStringList(entry.optJSONArray("providerSections")).forEach(merged::add)
+                    incoming.map { it.trim() }.filter { it.isNotBlank() }.forEach(merged::add)
+                    if (merged.size == jsonStringList(entry.optJSONArray("providerSections")).size) return false
+                    entry.put("providerSections", JSONArray(merged.toList()))
+                    return true
+                }
+                candidates.forEachIndexed { index, candidate ->
+                    val item = candidate.first
+                    val providerSections = candidate.second.toList()
                     try {
                         val media = item.mediaType.orEmpty().uppercase()
-                        val isSeries = media.contains("SERIES") || media == "TV" || media.contains("EPISODE") || sectionName.contains("series", true)
+                        val seriesSection = providerSections.any {
+                            it.contains("series", true) || it.contains("webseries", true) ||
+                                it.contains("reality show", true) || it.contains("tv show", true)
+                        }
+                        val isSeries = media.contains("SERIES") || media == "TV" || media.contains("EPISODE") || seriesSection ||
+                            sectionName.contains("series", true)
                         val targetId = if (isSeries) "series" else if (media.contains("LIVE") || media.contains("CHANNEL") || media.contains("VIDEO")) "videos" else "movies"
                         val items = itemArrays.getValue(targetId)
                         if (!isSeries) {
-                            val duplicate = (0 until items.length()).any { ix ->
-                                items.optJSONObject(ix)?.optString("title").equals(item.title, true)
-                            }
-                            if (duplicate) skipped++ else {
+                            val duplicate = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+                                .firstOrNull { it.optString("title").trim().equals(item.title.trim(), true) }
+                            if (duplicate != null) {
+                                if (mergeProviderSections(duplicate, providerSections)) updated++ else skipped++
+                            } else {
                                 val stream = runSuspendBlocking { ExtensionRuntime.resolve(providerName, item.url) }.firstOrNull()
                                     ?: throw IllegalStateException("No playable stream")
                                 val configId = "admin-" + java.util.UUID.randomUUID().toString()
@@ -3666,7 +3687,8 @@ class MainActivity : AppCompatActivity() {
                                 stream.drmKeyRequestParameters.forEach { (k, v) -> drm.put(k, v) }
                                 val mime = when (stream.streamType?.uppercase()) { "M3U8" -> "application/x-mpegURL"; "DASH" -> "application/dash+xml"; else -> "" }
                                 privatePlaybackAdminRequest(endpoint, key, configId, JSONObject().put("url", stream.url).put("headers", headers).put("drm", drm).put("mimeType", mime))
-                                val entry = JSONObject().put("id", configId).put("title", item.title).put("playbackConfigId", configId).put("enabled", true)
+                                val entry = JSONObject().put("id", configId).put("title", item.title).put("playbackConfigId", configId)
+                                    .put("enabled", true).put("providerSections", JSONArray(providerSections))
                                 (item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() })?.let { entry.put("posterUrl", it) }
                                 if (item.posterHeaders.isNotEmpty()) { val ph = JSONObject(); item.posterHeaders.forEach { (k, v) -> ph.put(k, v) }; entry.put("posterHeaders", ph) }
                                 item.plot?.takeIf { it.isNotBlank() }?.let { entry.put("description", it) }
@@ -3680,11 +3702,14 @@ class MainActivity : AppCompatActivity() {
                             episodes.forEachIndexed { epIndex, ep ->
                                 val season = ep.season ?: 0
                                 val number = ep.episode ?: epIndex + 1
-                                val duplicate = (0 until items.length()).any { ix ->
-                                    val old = items.optJSONObject(ix) ?: return@any false
-                                    old.optString("seriesName").equals(item.title, true) && old.optInt("season", -1) == season && old.optInt("episode", -1) == number
-                                }
-                                if (duplicate) skipped++ else {
+                                val duplicate = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+                                    .firstOrNull { old ->
+                                        old.optString("seriesName").equals(item.title, true) &&
+                                            old.optInt("season", -1) == season && old.optInt("episode", -1) == number
+                                    }
+                                if (duplicate != null) {
+                                    if (mergeProviderSections(duplicate, providerSections)) updated++ else skipped++
+                                } else {
                                     val stream = runSuspendBlocking { ExtensionRuntime.resolveEpisode(providerName, ep.data) }.firstOrNull()
                                         ?: throw IllegalStateException("No playable stream for S" + season + "E" + number)
                                     val configId = "admin-" + java.util.UUID.randomUUID().toString()
@@ -3697,7 +3722,8 @@ class MainActivity : AppCompatActivity() {
                                     val id = (item.title + "-s" + season + "-e" + number).lowercase().replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(100)
                                     val entry = JSONObject().put("id", id).put("title", ep.name).put("seriesName", item.title)
                                         .put("season", season).put("seasonName", "Season " + season).put("episode", number)
-                                        .put("episodeNumber", number).put("episodeTitle", ep.name).put("playbackConfigId", configId).put("enabled", true)
+                                        .put("episodeNumber", number).put("episodeTitle", ep.name).put("playbackConfigId", configId)
+                                        .put("enabled", true).put("providerSections", JSONArray(providerSections))
                                     (ep.posterUrl?.takeIf { it.isNotBlank() } ?: ep.backgroundPosterUrl?.takeIf { it.isNotBlank() } ?: item.posterUrl?.takeIf { it.isNotBlank() } ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() })?.let { entry.put("posterUrl", it) }
                                     val phs = ep.posterHeaders.ifEmpty { item.posterHeaders }
                                     if (phs.isNotEmpty()) { val ph = JSONObject(); phs.forEach { (k, v) -> ph.put(k, v) }; entry.put("posterHeaders", ph) }
@@ -3709,17 +3735,19 @@ class MainActivity : AppCompatActivity() {
                         }
                     } catch (error: Exception) { failures.add(item.title + ": " + (error.message ?: error.javaClass.simpleName)) }
                     val done = index + 1
-                    runOnUiThread { if (!isFinishing && !isDestroyed) progress.setMessage(done.toString() + " / " + candidates.size + " titles · Saved " + saved) }
+                    runOnUiThread { if (!isFinishing && !isDestroyed) progress.setMessage(done.toString() + " / " + candidates.size + " titles · Saved " + saved + " · Collections updated " + updated) }
                 }
-                if (saved > 0) {
+                if (saved > 0 || updated > 0) {
                     groups.forEach { (id, group) -> group.put("items", itemArrays.getValue(id)) }
                     adminRequest(endpoint, key, "PUT", catalog)
                 }
                 runOnUiThread {
                     progress.dismiss()
-                    val report = "Saved: " + saved + "\nAlready present: " + skipped + "\nFailed: " + failures.size + if (failures.isEmpty()) "" else "\n\n" + failures.take(10).joinToString("\n")
+                    val report = "New items saved: " + saved + "\nExisting items linked to new Collections: " + updated +
+                        "\nAlready present: " + skipped + "\nFailed: " + failures.size +
+                        if (failures.isEmpty()) "" else "\n\n" + failures.take(10).joinToString("\n")
                     AlertDialog.Builder(this).setTitle("BULK SAVE COMPLETE").setMessage(report).setPositiveButton("OK", null).show()
-                    if (saved > 0) refreshRemoteMediaCatalog()
+                    if (saved > 0 || updated > 0) refreshRemoteMediaCatalog()
                 }
             } catch (error: Exception) {
                 runOnUiThread { progress.dismiss(); AlertDialog.Builder(this).setTitle("Bulk save failed").setMessage(error.message ?: error.javaClass.simpleName).setPositiveButton("OK", null).show() }
@@ -4267,7 +4295,8 @@ class MainActivity : AppCompatActivity() {
         val playbackConfigId: String = "",
         val posterHeaders: Map<String, String> = emptyMap(),
         val seriesName: String = "",
-        val seasonName: String = ""
+        val seasonName: String = "",
+        val providerSections: List<String> = emptyList()
     )
 
     private val remoteMediaEntries = mutableListOf<RemoteMediaEntry>()
@@ -4285,6 +4314,15 @@ class MainActivity : AppCompatActivity() {
                 if (key.isNotBlank() && item.isNotBlank()) put(key, item)
             }
         }
+    }
+
+    private fun jsonStringList(value: JSONArray?): List<String> {
+        if (value == null) return emptyList()
+        return buildList {
+            for (index in 0 until value.length()) {
+                value.optString(index).trim().takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }.distinctBy { it.lowercase(java.util.Locale.ROOT) }
     }
 
     private fun mediaPlaybackValue(item: JSONObject, streamUrl: String): String {
@@ -4373,7 +4411,8 @@ class MainActivity : AppCompatActivity() {
                             playbackConfigId,
                             posterHeaders = jsonObjectStringMap(item.optJSONObject("posterHeaders")),
                             seriesName = item.optString("seriesName").trim(),
-                            seasonName = item.optString("seasonName").trim()
+                            seasonName = item.optString("seasonName").trim(),
+                            providerSections = jsonStringList(item.optJSONArray("providerSections"))
                         ))
                     }
                 }
@@ -4436,7 +4475,8 @@ class MainActivity : AppCompatActivity() {
                         mediaPlaybackValue(item, stream), item.optBoolean("playlist", false), playbackConfigId,
                         posterHeaders = jsonObjectStringMap(item.optJSONObject("posterHeaders")),
                         seriesName = item.optString("seriesName").trim(),
-                        seasonName = item.optString("seasonName").trim()
+                        seasonName = item.optString("seasonName").trim(),
+                        providerSections = jsonStringList(item.optJSONArray("providerSections"))
                     ))
                 }
             }
@@ -4527,11 +4567,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showSeriesFolderBrowser(seriesName: String? = null, seasonName: String? = null) {
+    private fun showSeriesFolderBrowser(
+        seriesName: String? = null,
+        seasonName: String? = null,
+        providerSection: String? = null
+    ) {
         val hiddenPrefs = getSharedPreferences("catalog_hidden_entries", MODE_PRIVATE)
         val hiddenIds = hiddenPrefs.getStringSet("remote_ids", emptySet()).orEmpty()
         val hiddenUris = hiddenPrefs.getStringSet("hidden_uris", emptySet()).orEmpty()
-        val episodes = remoteMediaEntries.filter { it.category == "Series" }
+        val allEpisodes = remoteMediaEntries.filter { it.category == "Series" }
+        val providerSections = allEpisodes.flatMap { it.providerSections }
+            .map { it.trim() }.filter { it.isNotBlank() }
+            .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+        val episodes = allEpisodes
+            .filter { providerSection.isNullOrBlank() || it.providerSections.any { name -> name.equals(providerSection, true) } }
             .filterNot { it.id in hiddenIds || it.playbackValue in hiddenUris }
         // Catalog episode titles may be stored as "Series · Episode title"
         // (for example, "Dhindora · Lag Gayi"). Group by the series portion
@@ -4559,7 +4609,25 @@ class MainActivity : AppCompatActivity() {
             }
             // Render artwork stored on imported episode rows; text-only folder rows hid it.
             val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(10)); setBackgroundColor(0xFF111218.toInt()) }
-            root.addView(TextView(this).apply { text = "SERIES"; textSize = 19f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt()); setPadding(dp(4), dp(4), dp(4), dp(12)) })
+            root.addView(TextView(this).apply {
+                text = if (providerSection.isNullOrBlank()) "SERIES" else providerSection.uppercase()
+                textSize = 19f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt())
+                setPadding(dp(4), dp(4), dp(4), dp(12))
+            })
+            if (providerSections.isNotEmpty()) {
+                val chooserScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+                val chooser = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                (listOf("All Collections") + providerSections).forEach { name ->
+                    chooser.addView(Button(this).apply {
+                        text = name; isAllCaps = false; textSize = 11f
+                        setOnClickListener {
+                            showSeriesFolderBrowser(providerSection = if (name == "All Collections") null else name)
+                        }
+                    }, LinearLayout.LayoutParams(-2, dp(40)).apply { rightMargin = dp(5) })
+                }
+                chooserScroll.addView(chooser)
+                root.addView(chooserScroll)
+            }
             val scroll = ScrollView(this)
             val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             names.forEach { name ->
@@ -4779,9 +4847,15 @@ class MainActivity : AppCompatActivity() {
         showMediaBrowserScreen(root)
     }
 
-    private fun showRemoteMediaGrid(category: String) {
-        if (category == "Series") { showSeriesFolderBrowser(); return }
-        val catalogEntries = remoteMediaEntries.filter { it.category == category }
+    private fun showRemoteMediaGrid(category: String, providerSection: String? = null) {
+        if (category == "Series") { showSeriesFolderBrowser(providerSection = providerSection); return }
+        val allCatalogEntries = remoteMediaEntries.filter { it.category == category }
+        val providerSections = allCatalogEntries.flatMap { it.providerSections }
+            .map { it.trim() }.filter { it.isNotBlank() }
+            .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+        val catalogEntries = if (providerSection.isNullOrBlank()) allCatalogEntries
+            else allCatalogEntries.filter { entry -> entry.providerSections.any { it.equals(providerSection, true) } }
         // Merge the legacy online Live Sports playlist into the single Live TV & Sports destination.
         // Catalog-backed sports are already present above, so exclude their mirror library rows.
         val legacySportsEntries = if (category == "Live TV & Sports") {
@@ -4810,11 +4884,30 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(0xFF111218.toInt())
         }
         root.addView(TextView(this).apply {
-            text = category.uppercase()
+            text = if (providerSection.isNullOrBlank()) category.uppercase() else providerSection.uppercase()
             textSize = 18f; setTextColor(0xFFFFFFFF.toInt())
             setTypeface(null, android.graphics.Typeface.BOLD)
             setPadding(dp(4), dp(4), dp(4), dp(12))
         })
+        if (providerSections.isNotEmpty()) {
+            val chooserScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            val chooser = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val choices = listOf("All Collections") + providerSections
+            choices.forEach { name ->
+                val selected = if (providerSection.isNullOrBlank()) name == "All Collections" else name.equals(providerSection, true)
+                chooser.addView(Button(this).apply {
+                    text = name
+                    isAllCaps = false
+                    textSize = 11f
+                    isSelected = selected
+                    setOnClickListener {
+                        showRemoteMediaGrid(category, if (name == "All Collections") null else name)
+                    }
+                }, LinearLayout.LayoutParams(-2, dp(40)).apply { rightMargin = dp(5) })
+            }
+            chooserScroll.addView(chooser)
+            root.addView(chooserScroll)
+        }
         if (entries.isEmpty()) {
             root.addView(TextView(this).apply {
                 text = "अभी इस कैटेगरी में कोई कंटेंट उपलब्ध नहीं है। नया कंटेंट कैटलॉग में जोड़ने के बाद यहाँ अपने आप दिखाई देगा।"
