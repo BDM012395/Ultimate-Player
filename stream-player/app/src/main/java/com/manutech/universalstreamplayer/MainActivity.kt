@@ -4646,7 +4646,7 @@ class MainActivity : AppCompatActivity() {
                 details.addView(TextView(this).apply { text = "$seasonCount season(s)  ·  ${entries.size} episode(s)"; textSize = 11f; setTextColor(0xFFB8C4D3.toInt()); setPadding(0, dp(5), 0, 0) })
                 row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(TextView(this).apply { text = "›"; textSize = 26f; setTextColor(0xFFB8C4D3.toInt()) })
-                row.setOnClickListener { closeMediaBrowserScreen(); showSeriesFolderBrowser(name) }
+                row.setOnClickListener { closeMediaBrowserScreen(); showSeriesFolderBrowser(name, providerSection = providerSection) }
                 list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
             scroll.addView(list)
