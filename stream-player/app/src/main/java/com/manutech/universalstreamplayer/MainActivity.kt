@@ -594,9 +594,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var activeBrowseTab: String = "Home"
+    private var mediaBrowserScreen: View? = null
+
+    private fun showMediaBrowserScreen(content: View) {
+        closeMediaBrowserScreen()
+        rootScroll.visibility = View.GONE
+        val bottomNavigation = findViewById<View>(R.id.bottom_navigation)
+        val navHeight = bottomNavigation.height.takeIf { it > 0 } ?: dp(68)
+        val params = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ).apply { bottomMargin = navHeight }
+        val insertAt = rootFrame.indexOfChild(bottomNavigation).let { if (it < 0) rootFrame.childCount else it }
+        rootFrame.addView(content, insertAt, params)
+        mediaBrowserScreen = content
+        content.visibility = View.VISIBLE
+    }
+
+    private fun closeMediaBrowserScreen() {
+        mediaBrowserScreen?.let { screen ->
+            (screen.parent as? ViewGroup)?.removeView(screen)
+        }
+        mediaBrowserScreen = null
+        rootScroll.visibility = View.VISIBLE
+    }
 
     private fun navigateBrowseTab(tab: String) {
         activeBrowseTab = tab
+        closeMediaBrowserScreen()
         val navIds = mapOf(
             "Home" to R.id.nav_home,
             "Live TV" to R.id.nav_live_tv,
@@ -619,6 +644,7 @@ class MainActivity : AppCompatActivity() {
                 rootScroll.smoothScrollTo(0, 0)
             }
             "Live TV" -> {
+                rootScroll.visibility = View.GONE
                 status.text = "Live TV कैटलॉग लोड हो रहा है…"
                 refreshRemoteMediaCatalog {
                     status.text = "Live TV तैयार है।"
@@ -626,6 +652,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             "Movies" -> {
+                rootScroll.visibility = View.GONE
                 status.text = "Movies कैटलॉग लोड हो रहा है…"
                 refreshRemoteMediaCatalog {
                     status.text = "Movies तैयार हैं।"
@@ -633,6 +660,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             "Series" -> {
+                rootScroll.visibility = View.GONE
                 refreshRemoteMediaCatalog { showRemoteMediaGrid("Series") }
             }
         }
@@ -4789,7 +4817,6 @@ class MainActivity : AppCompatActivity() {
         val entries = (catalogEntries + legacySportsEntries).distinctBy {
             (it.title.trim().lowercase() + "|" + it.playbackValue.trim())
         }.filterNot { it.id in hiddenIds || it.playbackValue in hiddenUris }
-        val dialog = Dialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -4816,7 +4843,6 @@ class MainActivity : AppCompatActivity() {
                     setPadding(dp(5), dp(5), dp(5), dp(10))
                     isClickable = true; isFocusable = true
                     setOnClickListener {
-                        dialog.dismiss()
                         showRemoteMediaDetails(entry)
                     }
                 }
@@ -4909,7 +4935,6 @@ class MainActivity : AppCompatActivity() {
                                     .putStringSet("hidden_uris", HashSet(hiddenUris + entry.playbackValue)).apply()
                                 libraryEntries.removeAll { it.uri == entry.playbackValue }
                                 saveLocalLibrary()
-                                dialog.dismiss()
                                 showRemoteMediaGrid(category)
                             }.show()
                     }
@@ -4922,15 +4947,11 @@ class MainActivity : AppCompatActivity() {
                 grid.addView(card, params)
             }
             scroll.addView(grid)
-            val availableGridHeight = minOf(dp(520), (resources.displayMetrics.heightPixels * 0.62f).toInt())
-            root.addView(scroll, LinearLayout.LayoutParams(-1, availableGridHeight))
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        root.addView(Button(this).apply { text = "CLOSE"; setOnClickListener { dialog.dismiss() } },
+        root.addView(Button(this).apply { text = "CLOSE"; setOnClickListener { navigateBrowseTab("Home") } },
             LinearLayout.LayoutParams(-1, -2))
-        dialog.setContentView(root)
-        dialog.show()
-        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94f).toInt(), -2)
+        showMediaBrowserScreen(root)
     }
 
 
