@@ -551,6 +551,30 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun showOpenUrlDialog() {
+        val field = EditText(this).apply {
+            hint = "https://example.com/video.m3u8"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(true)
+            setTextColor(0xFFF6F4FC.toInt())
+            setHintTextColor(0xFF8D90A0.toInt())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("OPEN URL")
+            .setMessage("वीडियो या स्ट्रीम का URL डालें।")
+            .setView(field)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("PLAY") { _, _ ->
+                val value = field.text.toString().trim()
+                if (value.startsWith("https://", true) || value.startsWith("http://", true)) {
+                    setPlayerOnlyVisible(true)
+                    play(Uri.parse(value), null)
+                } else {
+                    Toast.makeText(this, "कृपया valid http/https URL डालें।", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
     private fun showAppDrawer() {
         val drawer = Dialog(this)
         val panel = LinearLayout(this).apply {
@@ -594,6 +618,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(12), dp(4), 0, dp(18))
         })
         item("⌂   Home", "Back to your entertainment library") { rootScroll.smoothScrollTo(0, 0) }
+        item("▶   Open URL", "Play a direct video or stream link") { showOpenUrlDialog() }
+        item("▣   Local Files", "Browse videos stored on this device") { showLocalFiles() }
+        item("☷   Import Playlist", "Import an M3U / M3U8 playlist") {
+            playlistPicker.launch(arrayOf("audio/x-mpegurl","application/vnd.apple.mpegurl","application/x-mpegURL","text/plain","*/*"))
+        }
+        item("◈   DRM Settings", "Configure authorized DRM playback") { showDrmSettings() }
         item("⚙   Settings", "Player, audio, subtitles, display and storage") {
             startActivity(android.content.Intent(this, PlayerSettingsActivity::class.java))
         }
@@ -2853,7 +2883,7 @@ class MainActivity : AppCompatActivity() {
         val feed = findViewById<LinearLayout>(R.id.home_feed_container)
         val handler = android.os.Handler(mainLooper)
         var pending: Runnable? = null
-        var selectedProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+        var selectedProvider = homeProviderPrefs.getString("selected_provider", "Castle TV") ?: "Castle TV"
         // Search remains available independently; provider choice controls homepage loading.
         var feedLoading = false
         var feedGeneration = 0
@@ -3219,14 +3249,18 @@ class MainActivity : AppCompatActivity() {
                     row(position, convertView)
             }
             providerSpinner.adapter = adapter
-            if (choices.none { it.name == selectedProvider }) selectedProvider = "All Providers"
+            if (choices.none { it.name == selectedProvider } || selectedProvider == "None" || selectedProvider == "All Providers") {
+                val castle = choices.firstOrNull { it.name.equals("Castle TV", ignoreCase = true) }
+                    ?: choices.firstOrNull { it.name.contains("castle", ignoreCase = true) }
+                selectedProvider = castle?.name ?: "All Providers"
+            }
             providerSpinner.setSelection(choices.indexOfFirst { it.name == selectedProvider }.coerceAtLeast(0), false)
             homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
             applyHomeMode()
             if (selectedProvider != "None" && homeProviderNames.isNotEmpty()) loadHomeFeed(false)
         }
 
-        // None is the first option in the existing provider selector.
+        // Castle TV is the preferred first-run homepage provider; None remains an explicit manual choice.
 
         providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
@@ -6886,7 +6920,7 @@ class MainActivity : AppCompatActivity() {
         val homeFeed = findViewById<View>(R.id.home_feed_container)
         val homeProvider = findViewById<View>(R.id.home_provider_spinner)
         val homeMode = findViewById<View>(R.id.home_mode_spinner)
-        val selectedHomeProvider = homeProviderPrefs.getString("selected_provider", "All Providers") ?: "All Providers"
+        val selectedHomeProvider = homeProviderPrefs.getString("selected_provider", "Castle TV") ?: "Castle TV"
         homeMode.visibility = View.GONE
         homeSearch.visibility = View.VISIBLE
         homeResults.visibility = if (homeSearch.text.toString().isNotBlank()) View.VISIBLE else View.GONE
