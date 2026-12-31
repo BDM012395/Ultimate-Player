@@ -1,7 +1,7 @@
 {
-  "version": "0.9.29",
-  "versionCode": 70,
+  "version": "0.9.30",
+  "versionCode": 71,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.29/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.29:\\n• CloudStream movies and series import without requiring genre or collection metadata.\\n• Place newly discovered movies in Movies and series in Series; attach CloudStream collection names whenever available.\\n• Keep duplicate prevention and Series → Season → Episode organization.\\n• Preserved the existing app package, namespace and NOVA stable signing identity."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.30/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.30:\\n• Reorganized Online Catalog management with search and category filters.\\n• Clearly show series, season and episode identity for catalog entries.\\n• Sort entries by category and title for easier editing and deletion.\\n• Preserved existing package, namespace and NOVA stable signing identity."
 }
