@@ -1,7 +1,7 @@
 {
-  "version": "0.9.32",
-  "versionCode": 73,
+  "version": "0.9.33",
+  "versionCode": 74,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.32/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.32:\\n• Fix provider movie resolution when a provider omits LoadResponse.dataUrl; fall back to response URL or original provider URL and resolve playable links through loadLinks().\\n• Retain Series folders, Seasons and Episodes catalog organization.\\n• Preserved package, namespace and NOVA stable signing identity."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.33/Ultimate-Player.apk",
+  "releaseNotes": "Ultimate Player v0.9.33: Corrected Ultimate Player branding across the release and APK naming. Preserved the existing package identity and stable signing configuration. Includes the provider movie resolution fallback from v0.9.32."
 }
