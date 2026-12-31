@@ -1,7 +1,7 @@
 {
-  "version": "0.9.30",
-  "versionCode": 71,
+  "version": "0.9.31",
+  "versionCode": 72,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.30/Universal-Player.apk",
-  "releaseNotes": "What's New in v0.9.30:\\n• Reorganized Online Catalog management with search and category filters.\\n• Clearly show series, season and episode identity for catalog entries.\\n• Sort entries by category and title for easier editing and deletion.\\n• Preserved existing package, namespace and NOVA stable signing identity."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.31/Universal-Player.apk",
+  "releaseNotes": "What's New in v0.9.31:\\n• Organize Series in separate folders in Admin Catalog.\\n• Open a Series folder to browse its Seasons, then open a Season to manage individual Episodes.\\n• Display episode number and title and keep existing edit, enable/disable and confirmed delete actions.\\n• Preserved package, namespace and NOVA stable signing identity."
 }
