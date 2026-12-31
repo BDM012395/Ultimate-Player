@@ -625,7 +625,13 @@ class MainActivity : AppCompatActivity() {
                     showRemoteMediaGrid("Live TV & Sports")
                 }
             }
-            "Movies" -> showMediaCategories()
+            "Movies" -> {
+                status.text = "Movies कैटलॉग लोड हो रहा है…"
+                refreshRemoteMediaCatalog {
+                    status.text = "Movies तैयार हैं।"
+                    showRemoteMediaGrid("Movies")
+                }
+            }
             "Series" -> {
                 refreshRemoteMediaCatalog { showRemoteMediaGrid("Series") }
             }
