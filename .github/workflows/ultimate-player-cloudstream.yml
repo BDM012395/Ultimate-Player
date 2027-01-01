@@ -207,11 +207,20 @@ jobs:
           "$AAPT" dump badging "$APK" | grep -F "package: name='com.manutech.universalplayer.clone' versionCode='84' versionName='0.9.43'"
 
 
+      - name: Prepare version-named APK for in-app updater
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/stable/release -maxdepth 1 -type f -name '*.apk' ! -name '0.9.44.apk' | head -n 1)"
+          test -n "$APK"
+          cp "$APK" app/build/outputs/apk/stable/release/0.9.44.apk
+          test -s app/build/outputs/apk/stable/release/0.9.44.apk
+
       - name: Upload APK artifact for manual QA
         uses: actions/upload-artifact@v4
         with:
           name: Ultimate-Player-Next-Gen-0.9.44
-          path: app/build/outputs/apk/stable/release/*.apk
+          path: app/build/outputs/apk/stable/release/0.9.44.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -224,6 +233,6 @@ jobs:
             Ultimate Player update.
             - Provider language flags are always visible in the provider selector.
             - In-app updates now check Ultimate Player releases.
-          files: app/build/outputs/apk/stable/release/*.apk
+          files: app/build/outputs/apk/stable/release/0.9.44.apk
           fail_on_unmatched_files: true
           make_latest: true
