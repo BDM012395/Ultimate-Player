@@ -11,6 +11,13 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class OnlineCatalogActivity : Activity() {
     private val defaultEndpoint = "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev/v1/admin/catalog"
@@ -30,7 +37,56 @@ class OnlineCatalogActivity : Activity() {
         }
         setContentView(root)
         title = "Ultimate Player · Online Catalog"
+        endpoint = prefs.getString("endpoint", defaultEndpoint) ?: defaultEndpoint
+        adminKey = restoreAdminKey()
         home()
+    }
+
+    // Keep the Cloudflare admin credential encrypted with a key held by Android Keystore.
+    private fun saveAdminKey(secret: String) {
+        try {
+            val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val alias = "ultimate_player_catalog_admin_key"
+            val key = (store.getKey(alias, null) as? SecretKey) ?: KeyGenerator
+                .getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+                    init(KeyGenParameterSpec.Builder(alias,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setRandomizedEncryptionRequired(true)
+                        .build())
+                    generateKey()
+                }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val encrypted = cipher.doFinal(secret.toByteArray(Charsets.UTF_8))
+            prefs.edit()
+                .putString("admin_key_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .putString("admin_key_ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .apply()
+        } catch (_: Exception) {
+            clearSavedAdminKey()
+        }
+    }
+
+    private fun restoreAdminKey(): String {
+        return try {
+            val ivText = prefs.getString("admin_key_iv", null) ?: return ""
+            val encryptedText = prefs.getString("admin_key_ciphertext", null) ?: return ""
+            val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val key = store.getKey("ultimate_player_catalog_admin_key", null) as? SecretKey ?: return ""
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key,
+                GCMParameterSpec(128, Base64.decode(ivText, Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(encryptedText, Base64.NO_WRAP)), Charsets.UTF_8)
+        } catch (_: Exception) {
+            clearSavedAdminKey()
+            ""
+        }
+    }
+
+    private fun clearSavedAdminKey() {
+        prefs.edit().remove("admin_key_iv").remove("admin_key_ciphertext").apply()
     }
 
     private fun button(label: String, action: () -> Unit) =
@@ -46,6 +102,7 @@ class OnlineCatalogActivity : Activity() {
         root.addView(button("MANAGE ONLINE CATALOG") { loginOrLoad() })
         root.addView(button("LOGOUT") {
             adminKey = ""
+            clearSavedAdminKey()
             catalog = JSONObject()
             toast("Logged out")
             home()
@@ -87,6 +144,7 @@ class OnlineCatalogActivity : Activity() {
                         api(url, secret, "GET")
                         endpoint = url
                         adminKey = secret
+                        saveAdminKey(secret)
                         prefs.edit().putString("endpoint", url).apply()
                         runOnUiThread { loadCatalog() }
                     } catch (e: Exception) {
