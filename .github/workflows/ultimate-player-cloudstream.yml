@@ -246,7 +246,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Ultimate-Player-Next-Gen-0.9.46
-          path: app/build/outputs/apk/stable/release/0.9.45.apk
+          path: app/build/outputs/apk/stable/release/0.9.46.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -260,7 +260,7 @@ jobs:
             - Provider selector language flags use the unchanged official CloudStream implementation.
             - In-app updates check Ultimate Player releases and match the APK filename to the release version.
             - Added the standalone Online Catalog manager for Cloudflare and GitHub sources.
-          files: app/build/outputs/apk/stable/release/0.9.45.apk
+          files: app/build/outputs/apk/stable/release/0.9.46.apk
           fail_on_unmatched_files: true
           make_latest: true
           target_commitish: ${{ github.sha }}
