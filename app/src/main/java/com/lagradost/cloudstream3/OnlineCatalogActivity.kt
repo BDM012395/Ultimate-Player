@@ -28,6 +28,7 @@ class OnlineCatalogActivity : Activity() {
     private lateinit var root: LinearLayout
     private var selectedCategory = "all"
     private var searchText = ""
+    private var pendingPrefillHandled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -169,6 +170,13 @@ class OnlineCatalogActivity : Activity() {
                     selectedCategory = "all"
                     searchText = ""
                     renderCatalog()
+                    if (!pendingPrefillHandled) {
+                        val raw = intent.getStringExtra("catalog_prefill_json")
+                        if (!raw.isNullOrBlank()) {
+                            pendingPrefillHandled = true
+                            try { editItem(null, JSONObject(raw)) } catch (e: Exception) { error(e) }
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread { error(e) }
@@ -320,7 +328,7 @@ class OnlineCatalogActivity : Activity() {
         return null
     }
 
-    private fun editItem(edit: Pair<String, JSONObject>?) {
+    private fun editItem(edit: Pair<String, JSONObject>?, prefill: JSONObject? = null) {
         val cats = categories()
         val ids = mutableListOf<String>()
         val labels = mutableListOf<String>()
@@ -331,7 +339,7 @@ class OnlineCatalogActivity : Activity() {
         }
 
         // Clone the existing JSON object so every field not shown in this form survives an edit.
-        val existing = edit?.second?.let { JSONObject(it.toString()) }
+        val existing = (edit?.second ?: prefill)?.let { JSONObject(it.toString()) }
         val hasPrivatePlayback = !existing?.optString("playbackConfigId").isNullOrBlank()
         val titleInput = EditText(this).apply {
             hint = "Title"
@@ -354,7 +362,7 @@ class OnlineCatalogActivity : Activity() {
         }
         val categorySpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@OnlineCatalogActivity, android.R.layout.simple_spinner_dropdown_item, labels)
-            setSelection(ids.indexOf(edit?.first).coerceAtLeast(0))
+            setSelection(ids.indexOf(edit?.first ?: "movies").let { if (it >= 0) it else 0 })
         }
         val note = TextView(this).apply {
             text = if (hasPrivatePlayback) {
@@ -405,7 +413,9 @@ class OnlineCatalogActivity : Activity() {
                     item.put("streamUrl", stream)
                 }
                 if (edit == null) {
-                    target.put("items", (target.optJSONArray("items") ?: JSONArray()).put(item))
+                    val targetItems = target.optJSONArray("items") ?: JSONArray()
+                    val alreadyPresent = (0 until targetItems.length()).any { targetItems.optJSONObject(it)?.optString("id") == item.optString("id") }
+                    if (!alreadyPresent) target.put("items", targetItems.put(item))
                 } else if (edit.first != newCategoryId) {
                     val oldGroup = findCategory(edit.first)
                     val oldItems = oldGroup?.optJSONArray("items") ?: JSONArray()
