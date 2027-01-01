@@ -65,7 +65,141 @@ jobs:
               count=1
           )
           s, count = re.subn(
-              r'(?m)^    namespace = "com\\.lagradost\\.cloudstream3"$',
+              r'(?m)^    namespace = "com[.]lagradost[.]cloudstream3",
+              '    namespace = "com.manutech.universalstreamplayer"',
+              s,
+              count=1
+          )
+          if count != 1:
+              raise SystemExit("Expected upstream namespace declaration not found; aborting")
+          gradle.write_text(s)
+
+          old = "com.lagradost.cloudstream3"
+          new = "com.manutech.universalstreamplayer"
+          changed = []
+          for root in (Path("app/src/main"), Path("app/src/test"), Path("app/src/androidTest")):
+              if not root.exists():
+                  continue
+              for path in root.rglob("*"):
+                  if path.suffix not in {".kt", ".java"}:
+                      continue
+                  source = path.read_text()
+                  updated = source.replace(f"import {old}.R", f"import {new}.R")
+                  updated = updated.replace(f"import {old}.BuildConfig", f"import {new}.BuildConfig")
+                  updated = updated.replace(f"{old}.R.", f"{new}.R.")
+                  updated = updated.replace(f"{old}.BuildConfig", f"{new}.BuildConfig")
+                  imports = []
+                  if re.search(r"(?<![\w.])R\.", updated) and not re.search(r"^import .*\.R$", updated, re.M):
+                      imports.append(f"import {new}.R")
+                  if re.search(r"(?<![\w.])BuildConfig\b", updated) and not re.search(r"^import .*\.BuildConfig$", updated, re.M):
+                      imports.append(f"import {new}.BuildConfig")
+                  if imports:
+                      match = re.search(r"^package [^\n]+\n", updated, re.M)
+                      if match:
+                          pos = match.end()
+                          updated = updated[:pos] + "\\n" + "\\n".join(imports) + updated[pos:]
+                      else:
+                          updated = "\\n".join(imports) + "\\n" + updated
+                  if updated != source:
+                      path.write_text(updated)
+                      changed.append(str(path))
+          print(f"Generated R/BuildConfig reference migration updated {len(changed)} source files")
+          PY
+          sed -i 's/versionCode = "68"/versionCode = "84"/; s/versionName = "4.9.1"/versionName = "0.9.43"/' gradle/libs.versions.toml
+          sed -i 's/>CloudStream</>Ultimate Player</g' app/src/main/res/values/strings.xml
+          grep -F 'namespace = "com.manutech.universalstreamplayer"' app/build.gradle.kts
+          if grep -R -nE 'com\.lagradost\.cloudstream3\.(R|BuildConfig)' app/src/main app/src/test app/src/androidTest 2>/dev/null; then
+            echo "Stale generated R/BuildConfig reference remains"
+            exit 1
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses < /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Configure NOVA Stable Signing Key
+        shell: bash
+        env:
+          NOVA_KEYSTORE_BASE64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
+          NOVA_KEYSTORE_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+          NOVA_KEY_ALIAS: ${{ secrets.NOVA_KEY_ALIAS }}
+          NOVA_KEY_PASSWORD: ${{ secrets.NOVA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$NOVA_KEYSTORE_BASE64"
+          KEYSTORE="$RUNNER_TEMP/nova-stable.jks"
+          printf '%s' "$NOVA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          {
+            echo "NOVA_KEYSTORE_FILE=$KEYSTORE"
+            echo "NOVA_KEYSTORE_PASSWORD=$NOVA_KEYSTORE_PASSWORD"
+            echo "NOVA_KEY_ALIAS=$NOVA_KEY_ALIAS"
+            echo "NOVA_KEY_PASSWORD=$NOVA_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Ultimate Player stable release APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleStableRelease
+
+      - name: Verify APK package, version, namespace, and NOVA signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort | tail -n 1)"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/apk-certs.txt
+          keytool -list -v -keystore "$NOVA_KEYSTORE_FILE" -storepass "$NOVA_KEYSTORE_PASSWORD" -alias "$NOVA_KEY_ALIAS" | tee /tmp/nova-certs.txt
+          APK_FP="$(sed -n 's/Signer #1 certificate SHA-256 digest: //p' /tmp/apk-certs.txt | head -n 1 | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          KEY_FP="$(awk '/SHA256:/{print $2; exit}' /tmp/nova-certs.txt | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test -n "$APK_FP" && test "$APK_FP" = "$KEY_FP"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.manutech.universalplayer.clone' versionCode='84' versionName='0.9.43'"
+
+      - name: Locate APK
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+
+      - name: Upload namespace-migrated CloudStream APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ultimate-Player-Next-Gen-Namespace-Migrated
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Commit imported official source to this branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git reset -- .github/workflows
+          git add .github/workflows/ultimate-player-cloudstream.yml
+          if ! git diff --cached --quiet; then
+            git commit -m "Migrate CloudStream app namespace to MANU"
+            git push origin HEAD:next-gen-pure-cloudstream
+          fi
+,
               '    namespace = "com.manutech.universalstreamplayer"',
               s,
               count=1
