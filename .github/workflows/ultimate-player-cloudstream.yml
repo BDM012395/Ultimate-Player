@@ -45,6 +45,11 @@ jobs:
           if old_namespace not in s:
               raise SystemExit("Expected upstream namespace declaration not found; aborting")
           s = s.replace(old_namespace, new_namespace, 1)
+          old_app_id = 'applicationId = "com.lagradost.cloudstream3"'
+          new_app_id = 'applicationId = "com.manutech.universalplayer.clone"'
+          if old_app_id not in s:
+              raise SystemExit("Expected upstream applicationId declaration not found; aborting")
+          s = s.replace(old_app_id, new_app_id, 1)
           s = s.replace('    signingConfigs {', '''    signingConfigs {
                   if (System.getenv("NOVA_KEYSTORE_FILE") != null) {
                       create("novaStable") {
