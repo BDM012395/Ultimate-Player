@@ -2166,6 +2166,9 @@ class MainActivity : AppCompatActivity() {
         // activity-bound APIs). Bind the live host Activity on the main thread;
         // ExtensionRuntime loads providers from background workers using applicationContext.
         com.lagradost.cloudstream3.CommonActivity.setActivityInstance(this)
+        // CloudStream app code expects Globals.updateTv() to run during Activity startup.
+        // Without it, layoutId stays INVALID and providers that inspect PHONE/TV can fail.
+        com.lagradost.cloudstream3.ui.settings.Globals.run { this@MainActivity.updateTv() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) updatePictureInPictureParams()
         val spinner = findViewById<Spinner?>(R.id.home_provider_spinner) ?: return
         homeSearchExecutor.execute {
@@ -6091,8 +6094,19 @@ class MainActivity : AppCompatActivity() {
         val g = group.orEmpty().trim().lowercase()
         val m = metadataCategory.trim().lowercase()
         val t = title.trim().lowercase()
-        val source = if (g.isNotBlank() && g !in listOf("general", "other", "undefined", "misc", "miscellaneous")) g else m
-        fun hasAny(value: String, words: List<String>) = words.any { value == it || value.startsWith("$it ") || value.startsWith("$it-") || value.contains(" $it ") }
+        val ignored = setOf("general", "other", "undefined", "misc", "miscellaneous")
+        // IPTV group-title commonly contains multiple labels (for example
+        // "Music;Religious"). Match each label independently instead of
+        // incorrectly classifying the entire combined string as Other.
+        val source = (if (g.isNotBlank() && g !in ignored) g else m)
+            .split(Regex("[;,|]"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() && it !in ignored }
+        fun hasAny(values: List<String>, words: List<String>) =
+            values.any { value -> words.any { word ->
+                value == word || value.startsWith("$word ") || value.startsWith("$word-") ||
+                    value.contains(" $word ") || value.endsWith(" $word")
+            } }
         return when {
             hasAny(source, listOf("documentary", "documentaries", "docu", "infotainment", "wildlife", "nature", "history", "science", "discovery", "education", "educational", "animal planet", "national geographic", "nat geo")) -> "Documentary"
             hasAny(source, listOf("news", "samachar", "khabar", "current affairs")) -> "News"
@@ -6104,11 +6118,11 @@ class MainActivity : AppCompatActivity() {
             hasAny(source, listOf("entertainment", "series", "serial", "drama", "comedy")) -> "Entertainment"
             hasAny(source, listOf("travel", "tourism", "outdoor")) -> "Travel"
             hasAny(source, listOf("cooking", "food", "lifestyle", "fashion")) -> "Lifestyle"
-            g.isNotBlank() && g !in listOf("general", "other", "undefined", "misc", "miscellaneous") -> "Other"
-            m.isNotBlank() && m !in listOf("general", "other", "undefined", "misc", "miscellaneous") -> "Other"
-            group.isNullOrBlank() && hasAny(t, listOf("news", "samachar", "khabar")) -> "News"
-            group.isNullOrBlank() && hasAny(t, listOf("bhajan", "aarti", "darshan", "satsang", "bhakti", "devotional")) -> "Devotional"
-            group.isNullOrBlank() && hasAny(t, listOf("music", "songs", "radio")) -> "Music"
+            g.isNotBlank() && g !in ignored -> "Other"
+            m.isNotBlank() && m !in ignored -> "Other"
+            group.isNullOrBlank() && hasAny(listOf(t), listOf("news", "samachar", "khabar")) -> "News"
+            group.isNullOrBlank() && hasAny(listOf(t), listOf("bhajan", "aarti", "darshan", "satsang", "bhakti", "devotional")) -> "Devotional"
+            group.isNullOrBlank() && hasAny(listOf(t), listOf("music", "songs", "radio")) -> "Music"
             else -> "Other"
         }
     }

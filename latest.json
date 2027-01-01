@@ -1,7 +1,7 @@
 {
-  "version": "0.9.34",
-  "versionCode": 75,
+  "version": "0.9.35",
+  "versionCode": 76,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.34/Ultimate-Player.apk",
-  "releaseNotes": "Ultimate Player v0.9.34: Add support for pasting raw external stream URLs as well as existing NOVA playback packages in the Online Catalog form. Auto-fill detects direct links and supported pipe-style headers/ClearKey parameters; playback configuration remains encrypted in the private Cloudflare playback store. Existing NOVA package support is preserved."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.35/Ultimate-Player.apk",
+  "releaseNotes": "Ultimate Player v0.9.35: Initialize CloudStream device layout compatibility during Activity resume and improve IPTV multi-label category normalization. Preserves app identity, stable signing, and existing catalog/player behavior."
 }
