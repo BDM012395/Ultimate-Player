@@ -31,7 +31,7 @@ jobs:
           UPSTREAM_SHA="f2ffe6a21b62d1e79ae0db31db7fe5cfa4eef57c"
           git clone --no-checkout https://github.com/recloudstream/cloudstream.git /tmp/cloudstream
           git -C /tmp/cloudstream checkout --detach "$UPSTREAM_SHA"
-          rsync -a --delete --exclude='.git' --exclude='.github/workflows/ultimate-player-cloudstream.yml' /tmp/cloudstream/ ./
+          rsync -a --delete --exclude='.git' --exclude='.github/workflows/ultimate-player-cloudstream.yml' --exclude='app/src/main/java/com/lagradost/cloudstream3/OnlineCatalogActivity.kt' /tmp/cloudstream/ ./
           printf '%s\n' "$UPSTREAM_SHA" > CLOUDSTREAM_UPSTREAM_COMMIT
           sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*37/compileSdk = 36/g; s/compileSdkVersion\(?[[:space:]]*37\)?/compileSdkVersion(36)/g' gradle/libs.versions.toml app/build.gradle.kts
           python3 - <<'PY'
@@ -108,7 +108,7 @@ jobs:
                       path.write_text(updated)
 
           versions = Path("gradle/libs.versions.toml")
-          v = versions.read_text().replace('versionCode = "68"', 'versionCode = "86"').replace('versionName = "4.9.1"', 'versionName = "0.9.45"')
+          v = versions.read_text().replace('versionCode = "68"', 'versionCode = "87"').replace('versionName = "4.9.1"', 'versionName = "0.9.46"')
           versions.write_text(v)
 
           # Point the in-app updater at Ultimate Player's own GitHub Releases.
@@ -141,7 +141,34 @@ jobs:
               r'android:name="com.lagradost.cloudstream3.\1"',
               manifest_text
           )
+          manifest_text = manifest_text.replace(
+              '        <activity\\n            android:name="com.lagradost.cloudstream3.MainActivity"',
+              '        <activity android:name="com.lagradost.cloudstream3.OnlineCatalogActivity" android:exported="false" />\\n\\n        <activity\\n            android:name="com.lagradost.cloudstream3.MainActivity"',
+              1
+          )
           manifest.write_text(manifest_text)
+          main_activity = Path("app/src/main/java/com/lagradost/cloudstream3/MainActivity.kt")
+          main_text = main_activity.read_text()
+          launcher = '''        binding?.root?.let { contentRoot ->
+              val catalogButton = android.widget.Button(this).apply {
+                  text = "ONLINE CATALOG"
+                  isAllCaps = false
+                  setOnClickListener { startActivity(Intent(this@MainActivity, OnlineCatalogActivity::class.java)) }
+              }
+              val params = android.widget.FrameLayout.LayoutParams(
+                  android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                  android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                  android.view.Gravity.BOTTOM or android.view.Gravity.END
+              ).apply { setMargins(0, 0, 16.toPx, 16.toPx) }
+              (contentRoot as? android.view.ViewGroup)?.addView(catalogButton, params)
+          }
+
+'''
+          if "OnlineCatalogActivity::class.java" not in main_text:
+              if "        // overscan\\n" not in main_text:
+                  raise SystemExit("MainActivity insertion point for Online Catalog not found")
+              main_text = main_text.replace("        // overscan\\n", launcher + "        // overscan\\n", 1)
+              main_activity.write_text(main_text)
           PY
           grep -F 'namespace = "com.manutech.universalstreamplayer"' app/build.gradle.kts
           if grep -R -nE 'com[.]lagradost[.]cloudstream3[.](R|BuildConfig)' app/src/main app/src/test app/src/androidTest 2>/dev/null; then
@@ -203,22 +230,22 @@ jobs:
           APK_FP="$(sed -n 's/.*certificate SHA-256 digest: //p' /tmp/apk-certs.txt | head -n 1 | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
           KEY_FP="$(awk '/SHA256:/{print $2; exit}' /tmp/nova-certs.txt | tr -d ':' | tr '[:lower:]' '[:upper:]')"
           test -n "$APK_FP" && test "$APK_FP" = "$KEY_FP"
-          "$AAPT" dump badging "$APK" | grep -F "package: name='com.manutech.universalplayer.clone' versionCode='86' versionName='0.9.45'"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.manutech.universalplayer.clone' versionCode='87' versionName='0.9.46'"
 
 
       - name: Prepare version-named APK for in-app updater
         shell: bash
         run: |
           set -euo pipefail
-          APK="$(find app/build/outputs/apk/stable/release -maxdepth 1 -type f -name '*.apk' ! -name '0.9.45.apk' | head -n 1)"
+          APK="$(find app/build/outputs/apk/stable/release -maxdepth 1 -type f -name '*.apk' ! -name '0.9.46.apk' | head -n 1)"
           test -n "$APK"
-          cp "$APK" app/build/outputs/apk/stable/release/0.9.45.apk
+          cp "$APK" app/build/outputs/apk/stable/release/0.9.46.apk
           test -s app/build/outputs/apk/stable/release/0.9.45.apk
 
       - name: Upload APK artifact for manual QA
         uses: actions/upload-artifact@v4
         with:
-          name: Ultimate-Player-Next-Gen-0.9.45
+          name: Ultimate-Player-Next-Gen-0.9.46
           path: app/build/outputs/apk/stable/release/0.9.45.apk
           if-no-files-found: error
           retention-days: 30
@@ -226,12 +253,12 @@ jobs:
       - name: Publish APK to GitHub Releases for in-app updates
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.9.45
-          name: Ultimate Player v0.9.45
+          tag_name: v0.9.46
+          name: Ultimate Player v0.9.46
           body: |
             Ultimate Player update.
             - Provider selector language flags use the unchanged official CloudStream implementation.
-            - In-app updates check Ultimate Player releases and match the APK filename to the release version.
+            - In-app updates check Ultimate Player releases and match the APK filename to the release version.\n            - Added the standalone Online Catalog manager for Cloudflare and GitHub sources.
           files: app/build/outputs/apk/stable/release/0.9.45.apk
           fail_on_unmatched_files: true
           make_latest: true
