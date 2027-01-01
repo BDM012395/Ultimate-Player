@@ -37,6 +37,8 @@ jobs:
             --exclude='.github/workflows/ultimate-player-cloudstream.yml' \
             /tmp/cloudstream/ ./
           printf '%s\n' "$UPSTREAM_SHA" > CLOUDSTREAM_UPSTREAM_COMMIT
+          # Use the newest Android platform currently available on the hosted runner.
+          sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*37/compileSdk = 36/g; s/compileSdkVersion\(?[[:space:]]*37\)?/compileSdkVersion(36)/g' gradle/libs.versions.toml app/build.gradle.kts 2>/dev/null || true
           git status --short
 
       - name: Set up JDK 21
@@ -53,7 +55,7 @@ jobs:
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
           test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37" "build-tools;37.0.0" "platform-tools"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Build official CloudStream stable release APK
         run: |
