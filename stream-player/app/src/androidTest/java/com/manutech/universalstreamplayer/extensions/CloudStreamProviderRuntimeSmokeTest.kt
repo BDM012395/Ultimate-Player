@@ -48,7 +48,6 @@ class CloudStreamProviderRuntimeSmokeTest {
             it.url.startsWith("https://", true) || it.url.startsWith("http://", true)
         })
     }
-}
 
     @Test
     fun cloudStreamAppGlobalsCompatibilitySurfaceIsPresent() {
@@ -65,3 +64,4 @@ class CloudStreamProviderRuntimeSmokeTest {
         })
         assertTrue("Globals layout query must execute", globals.getMethod("isLayout", Int::class.javaPrimitiveType).invoke(instance, 1) is Boolean)
     }
+}
