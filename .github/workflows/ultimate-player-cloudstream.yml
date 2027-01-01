@@ -33,8 +33,8 @@ jobs:
           git clone --no-checkout https://github.com/recloudstream/cloudstream.git /tmp/cloudstream
           git -C /tmp/cloudstream checkout --detach "$UPSTREAM_SHA"
           rsync -a --delete --exclude='.git' --exclude='.github/workflows/ultimate-player-cloudstream.yml' /tmp/cloudstream/ ./
-          printf '%s\\n' "$UPSTREAM_SHA" > CLOUDSTREAM_UPSTREAM_COMMIT
-          sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*37/compileSdk = 36/g; s/compileSdkVersion\\(?[[:space:]]*37\\)?/compileSdkVersion(36)/g' gradle/libs.versions.toml app/build.gradle.kts
+          printf '%s\n' "$UPSTREAM_SHA" > CLOUDSTREAM_UPSTREAM_COMMIT
+          sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*37/compileSdk = 36/g; s/compileSdkVersion\(?[[:space:]]*37\)?/compileSdkVersion(36)/g' gradle/libs.versions.toml app/build.gradle.kts
           sed -i 's/applicationId = "com.lagradost.cloudstream3"/applicationId = "com.manutech.universalplayer.clone"/' app/build.gradle.kts
           python3 - <<'PY'
           from pathlib import Path
@@ -89,12 +89,12 @@ jobs:
                   updated = updated.replace(f"{old}.R.", f"{new}.R.")
                   updated = updated.replace(f"{old}.BuildConfig", f"{new}.BuildConfig")
                   imports = []
-                  if re.search(r"(?<![\\w.])R\\.", updated) and not re.search(r"^import .*\\.R$", updated, re.M):
+                  if re.search(r"(?<![\w.])R\.", updated) and not re.search(r"^import .*\.R$", updated, re.M):
                       imports.append(f"import {new}.R")
-                  if re.search(r"(?<![\\w.])BuildConfig\\b", updated) and not re.search(r"^import .*\\.BuildConfig$", updated, re.M):
+                  if re.search(r"(?<![\w.])BuildConfig\b", updated) and not re.search(r"^import .*\.BuildConfig$", updated, re.M):
                       imports.append(f"import {new}.BuildConfig")
                   if imports:
-                      match = re.search(r"^package [^\\n]+\\n", updated, re.M)
+                      match = re.search(r"^package [^\n]+\n", updated, re.M)
                       if match:
                           pos = match.end()
                           updated = updated[:pos] + "\\n" + "\\n".join(imports) + updated[pos:]
@@ -108,7 +108,7 @@ jobs:
           sed -i 's/versionCode = "68"/versionCode = "84"/; s/versionName = "4.9.1"/versionName = "0.9.43"/' gradle/libs.versions.toml
           sed -i 's/>CloudStream</>Ultimate Player</g' app/src/main/res/values/strings.xml
           grep -F 'namespace = "com.manutech.universalstreamplayer"' app/build.gradle.kts
-          if grep -R -nE 'com\\.lagradost\\.cloudstream3\\.(R|BuildConfig)' app/src/main app/src/test app/src/androidTest 2>/dev/null; then
+          if grep -R -nE 'com\.lagradost\.cloudstream3\.(R|BuildConfig)' app/src/main app/src/test app/src/androidTest 2>/dev/null; then
             echo "Stale generated R/BuildConfig reference remains"
             exit 1
           fi
