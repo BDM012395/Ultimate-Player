@@ -8,8 +8,8 @@ android {
         applicationId = "com.manutech.universalplayer.clone"
         minSdk = 23
         targetSdk = 35
-        versionCode = 82
-        versionName = "0.9.41"
+        versionCode = 83
+        versionName = "0.9.42"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
