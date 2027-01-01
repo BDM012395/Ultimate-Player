@@ -6102,8 +6102,7 @@ class MainActivity : AppCompatActivity() {
             .split(Regex("[;,|]"))
             .map { it.trim() }
             .filter { it.isNotBlank() && it !in ignored }
-        fun hasAny(value: List<String>, words: List<String>) = sourceOrTitle(value, words)
-        fun sourceOrTitle(values: List<String>, words: List<String>) =
+        fun hasAny(values: List<String>, words: List<String>) =
             values.any { value -> words.any { word ->
                 value == word || value.startsWith("$word ") || value.startsWith("$word-") ||
                     value.contains(" $word ") || value.endsWith(" $word")
