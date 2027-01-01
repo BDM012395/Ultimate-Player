@@ -165,7 +165,7 @@ jobs:
               (contentRoot as? android.view.ViewGroup)?.addView(catalogButton, params)
           }
 
-'''
+          '''
           if "OnlineCatalogActivity::class.java" not in main_text:
               if "        // overscan\n" not in main_text:
                   raise SystemExit("MainActivity insertion point for Online Catalog not found")
