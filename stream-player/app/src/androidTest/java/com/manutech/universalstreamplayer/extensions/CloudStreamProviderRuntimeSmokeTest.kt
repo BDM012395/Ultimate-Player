@@ -59,9 +59,13 @@ class CloudStreamProviderRuntimeSmokeTest {
         assertTrue("Globals.isLandscape() must be available", globals.methods.any {
             it.name == "isLandscape" && it.parameterCount == 0
         })
-        assertTrue("Globals.updateTv(Context) must be available", globals.methods.any {
-            it.name == "updateTv" && it.parameterTypes.contentEquals(arrayOf(Context::class.java))
-        })
-        assertTrue("Globals layout query must execute", globals.getMethod("isLayout", Int::class.javaPrimitiveType).invoke(instance, 1) is Boolean)
+        val isLayout = globals.getMethod("isLayout", Int::class.javaPrimitiveType)
+        assertFalse("Official CloudStream starts with an invalid layout until updateTv()", isLayout.invoke(instance, 1) as Boolean)
+        val updateTv = globals.getMethod("updateTv", Context::class.java)
+        updateTv.invoke(instance, ApplicationProvider.getApplicationContext<Context>())
+        val phone = isLayout.invoke(instance, 1) as Boolean
+        val tv = isLayout.invoke(instance, 2) as Boolean
+        assertTrue("updateTv(Context) must select exactly one device layout", phone.xor(tv))
+        assertTrue("Globals.isLandscape() must execute", globals.getMethod("isLandscape").invoke(instance) is Boolean)
     }
 }
