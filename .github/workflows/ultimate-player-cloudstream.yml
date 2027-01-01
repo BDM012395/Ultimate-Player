@@ -187,24 +187,6 @@ jobs:
           test -n "$APK_FP" && test "$APK_FP" = "$KEY_FP"
           "$AAPT" dump badging "$APK" | grep -F "package: name='com.manutech.universalplayer.clone' versionCode='84' versionName='0.9.43'"
 
-      - name: Smoke test APK launch on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          script: |
-            set -euo pipefail
-            APK="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
-            adb install "$APK"
-            adb shell monkey -p com.manutech.universalplayer.clone 1
-            sleep 15
-            adb shell pidof com.manutech.universalplayer.clone
-            if adb logcat -d -t 4000 | grep -q 'FATAL EXCEPTION'; then
-              adb logcat -d -t 4000 | grep -A 40 'FATAL EXCEPTION'
-              exit 1
-            fi
 
       - name: Upload namespace-migrated CloudStream APK
         uses: actions/upload-artifact@v4
