@@ -1,7 +1,0 @@
-{
-  "version": "0.9.42",
-  "versionCode": 83,
-  "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.42/Ultimate-Player.apk",
-  "releaseNotes": "Ultimate Player v0.9.42: CloudStream full-app integration work in progress. Preserves app identity and NOVA signing identity."
-}
