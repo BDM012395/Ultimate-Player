@@ -3432,6 +3432,7 @@ class MainActivity : AppCompatActivity() {
             val remaining = java.util.concurrent.atomic.AtomicInteger(pageRequests.size)
             val cardCount = java.util.concurrent.atomic.AtomicInteger(0)
             val anySuccess = java.util.concurrent.atomic.AtomicBoolean(false)
+            val providerDiagnostics = java.util.concurrent.ConcurrentHashMap<String, String>()
 
             fun finishProvider() {
                 if (remaining.decrementAndGet() != 0) return
@@ -3441,12 +3442,37 @@ class MainActivity : AppCompatActivity() {
                     feedHasNext = providers.any { providerHasNext[it] == true }
                     feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
                     if (cardCount.get() == 0 && !append) {
-                        feed.addView(TextView(this).apply {
-                            text = if (anySuccess.get()) "चुने हुए Providers ने Homepage Content नहीं दिया।"
-                                   else "Provider Home Feed लोड नहीं हो पाया। Provider और Internet connection जाँचें।"
-                            setTextColor(0xFFC9C6D6.toInt())
+                        val diagnostic = providerDiagnostics.entries.joinToString("\n\n") { entry ->
+                            "Provider: " + entry.key + "\n" + entry.value
+                        }
+                        val errorPanel = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
                             setPadding(dp(12), dp(16), dp(12), dp(16))
-                        })
+                            addView(TextView(this@MainActivity).apply {
+                                text = if (diagnostic.isNotBlank()) "Provider Home Feed लोड नहीं हो पाया। Error details नीचे हैं।"
+                                       else if (anySuccess.get()) "चुने हुए Providers ने Homepage Content नहीं दिया।"
+                                       else "Provider Home Feed लोड नहीं हो पाया। Provider और Internet connection जाँचें।"
+                                setTextColor(0xFFC9C6D6.toInt())
+                            })
+                            if (diagnostic.isNotBlank()) {
+                                addView(TextView(this@MainActivity).apply {
+                                    text = diagnostic.take(6000)
+                                    setTextColor(0xFFFFB4AB.toInt())
+                                    textSize = 12f
+                                    setPadding(0, dp(10), 0, dp(10))
+                                })
+                                addView(Button(this@MainActivity).apply {
+                                    text = "COPY ERROR DETAILS"
+                                    isAllCaps = false
+                                    setOnClickListener {
+                                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("Ultimate Player provider diagnostics", diagnostic))
+                                        Toast.makeText(this@MainActivity, "Error details copied. इन्हें chat में paste कर दें।", Toast.LENGTH_LONG).show()
+                                    }
+                                })
+                            }
+                        }
+                        feed.addView(errorPanel)
                     } else if (!feedHasNext) {
                         feed.addView(TextView(this).apply {
                             text = "अभी के लिए इतना ही कंटेंट उपलब्ध है।"
@@ -3586,7 +3612,11 @@ class MainActivity : AppCompatActivity() {
                         providerPageCompleted = true
                     } catch (error: Throwable) {
                         providerTask?.cancel(true)
-                        android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
+                        val detail = java.io.StringWriter().also { writer ->
+                            error.printStackTrace(java.io.PrintWriter(writer))
+                        }.toString()
+                        providerDiagnostics[provider] = detail
+                        android.util.Log.e("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
                     } finally {
                         if (providerPageCompleted) {
                             synchronized(providerNextPage) {
