@@ -1,6 +1,6 @@
 name: Ultimate Player Next Gen Build
 # Trigger refresh: Online Catalog integration build validation.
-on:
+"on":
   push:
     branches:
       - next-gen-pure-cloudstream
