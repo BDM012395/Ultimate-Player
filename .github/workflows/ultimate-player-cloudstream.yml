@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: write
-  workflows: write
 
 concurrency:
   group: pure-cloudstream-import
@@ -88,6 +87,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
+          # The connected GitHub App cannot create upstream workflow files.
+          # Keep this branch's build workflow and exclude imported upstream workflows.
+          git reset -- .github/workflows
+          git add .github/workflows/ultimate-player-cloudstream.yml
           if ! git diff --cached --quiet; then
             git commit -m "Import official CloudStream source at f2ffe6a"
             git push origin HEAD:next-gen-pure-cloudstream
