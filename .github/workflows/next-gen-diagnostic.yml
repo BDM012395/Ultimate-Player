@@ -1,0 +1,17 @@
+name: Next Gen Runner Diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - next-gen-pure-cloudstream
+    paths:
+      - .github/workflows/next-gen-diagnostic.yml
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm GitHub-hosted runner starts
+        run: |
+          echo "GitHub Actions runner started"
+          uname -a
+          java -version || true
