@@ -49,3 +49,19 @@ class CloudStreamProviderRuntimeSmokeTest {
         })
     }
 }
+
+    @Test
+    fun cloudStreamAppGlobalsCompatibilitySurfaceIsPresent() {
+        val globals = Class.forName("com.lagradost.cloudstream3.ui.settings.Globals")
+        val instance = globals.getField("INSTANCE").get(null)
+        assertTrue("Globals.isLayout(Int) must be available", globals.methods.any {
+            it.name == "isLayout" && it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType))
+        })
+        assertTrue("Globals.isLandscape() must be available", globals.methods.any {
+            it.name == "isLandscape" && it.parameterCount == 0
+        })
+        assertTrue("Globals.updateTv(Context) must be available", globals.methods.any {
+            it.name == "updateTv" && it.parameterTypes.contentEquals(arrayOf(Context::class.java))
+        })
+        assertTrue("Globals layout query must execute", globals.getMethod("isLayout", Int::class.javaPrimitiveType).invoke(instance, 1) is Boolean)
+    }
