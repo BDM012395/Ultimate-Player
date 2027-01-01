@@ -2162,6 +2162,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // CloudStream providers may call CommonActivity helpers (dialogs, toasts,
+        // activity-bound APIs). Bind the live host Activity on the main thread;
+        // ExtensionRuntime loads providers from background workers using applicationContext.
+        com.lagradost.cloudstream3.CommonActivity.setActivityInstance(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) updatePictureInPictureParams()
         val spinner = findViewById<Spinner?>(R.id.home_provider_spinner) ?: return
         homeSearchExecutor.execute {
@@ -7520,7 +7524,16 @@ class MainActivity : AppCompatActivity() {
         // when the user dismisses the PiP window with the system X).
         super.onStop()
     }
-    override fun onDestroy() { stopManualRecording(); pv.player = null; player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() {
+        if (com.lagradost.cloudstream3.CommonActivity.activity === this) {
+            com.lagradost.cloudstream3.CommonActivity.setActivityInstance(null)
+        }
+        stopManualRecording()
+        pv.player = null
+        player?.release()
+        player = null
+        super.onDestroy()
+    }
 
     companion object {
         private const val ACTION_PIP_CLOSE = "com.manutech.universalstreamplayer.PIP_CLOSE"
