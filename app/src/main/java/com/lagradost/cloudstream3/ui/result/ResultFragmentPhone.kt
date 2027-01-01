@@ -42,6 +42,7 @@ import com.lagradost.cloudstream3.Score
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.base64Encode
 import com.lagradost.cloudstream3.databinding.FragmentResultBinding
+import com.lagradost.cloudstream3.OnlineCatalogActivity
 import com.lagradost.cloudstream3.databinding.FragmentResultSwipeBinding
 import com.lagradost.cloudstream3.databinding.ResultRecommendationsBinding
 import com.lagradost.cloudstream3.databinding.ResultSyncBinding
@@ -891,6 +892,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         viewModel.handleAction(
                             EpisodeClickEvent(ACTION_CLICK_DEFAULT, ep)
                         )
+                    }
+                    resultAddToCatalog.isVisible = true
+                    resultAddToCatalog.setOnClickListener {
+                        startActivity(Intent(requireContext(), OnlineCatalogActivity::class.java))
                     }
                     resultPlayMovie.setOnLongClickListener {
                         viewModel.handleAction(
