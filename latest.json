@@ -1,7 +1,7 @@
 {
-  "version": "0.9.36",
-  "versionCode": 77,
+  "version": "0.9.37",
+  "versionCode": 78,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.36/Ultimate-Player.apk",
-  "releaseNotes": "Ultimate Player v0.9.36: Upgrade the pinned CloudStream runtime source to the latest audited upstream revision. Preserves app identity, NOVA signing identity, and existing catalog/player behavior."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.37/Ultimate-Player.apk",
+  "releaseNotes": "Ultimate Player v0.9.37: Includes CloudStream extension load-failure cleanup and late-timeout cleanup, plus the audited CloudStream runtime upgrade. Preserves app identity, NOVA signing identity, and existing catalog/player behavior."
 }
