@@ -266,3 +266,5 @@ jobs:
           fail_on_unmatched_files: true
           make_latest: true
           target_commitish: ${{ github.sha }}
+
+# Rebuild after secure catalog login persistence update.
