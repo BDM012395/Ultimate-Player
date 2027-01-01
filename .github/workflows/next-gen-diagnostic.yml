@@ -1,18 +1,24 @@
-name: Next Gen Runner Diagnostic
-# Trigger runner verification after workflow repair.
-on:
-  workflow_dispatch:
+name: Next Gen Workflow Lint
+"on":
   push:
     branches:
       - next-gen-pure-cloudstream
     paths:
       - .github/workflows/next-gen-diagnostic.yml
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  diagnostic:
+  lint:
     runs-on: ubuntu-latest
     steps:
-      - name: Confirm GitHub-hosted runner starts
+      - uses: actions/checkout@v4
+        with:
+          ref: next-gen-pure-cloudstream
+      - name: Install actionlint
         run: |
-          echo "GitHub Actions runner started"
-          uname -a
-          java -version || true
+          set -euo pipefail
+          curl -sSfL https://github.com/rhysd/actionlint/releases/latest/download/actionlint_linux_amd64.tar.gz | tar -xz actionlint
+          sudo install actionlint /usr/local/bin/actionlint
+      - name: Lint build workflow
+        run: actionlint -color .github/workflows/next-gen-build.yml
