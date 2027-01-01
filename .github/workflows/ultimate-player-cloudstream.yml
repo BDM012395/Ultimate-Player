@@ -39,6 +39,10 @@ jobs:
           printf '%s\n' "$UPSTREAM_SHA" > CLOUDSTREAM_UPSTREAM_COMMIT
           # Use the newest Android platform currently available on the hosted runner.
           sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*37/compileSdk = 36/g; s/compileSdkVersion\(?[[:space:]]*37\)?/compileSdkVersion(36)/g' gradle/libs.versions.toml app/build.gradle.kts 2>/dev/null || true
+          # Preserve CloudStream internals while applying the Ultimate Player brand and app ID.
+          sed -i 's/applicationId = "com.lagradost.cloudstream3"/applicationId = "com.manutech.universalplayer.clone"/' app/build.gradle.kts
+          sed -i 's/versionCode = "68"/versionCode = "84"/; s/versionName = "4.9.1"/versionName = "0.9.43"/' gradle/libs.versions.toml
+          sed -i 's/>CloudStream</>Ultimate Player</g' app/src/main/res/values/strings.xml
           git status --short
 
       - name: Set up JDK 21
@@ -58,7 +62,26 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses < /dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
-      - name: Build official CloudStream stable release APK
+      - name: Configure NOVA Stable Signing Key
+        shell: bash
+        env:
+          NOVA_KEYSTORE_BASE64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
+          NOVA_KEYSTORE_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+          NOVA_KEY_ALIAS: ${{ secrets.NOVA_KEY_ALIAS }}
+          NOVA_KEY_PASSWORD: ${{ secrets.NOVA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$NOVA_KEYSTORE_BASE64"
+          KEYSTORE="$RUNNER_TEMP/nova-stable.jks"
+          printf '%s' "$NOVA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          {
+            echo "NOVA_KEYSTORE_FILE=$KEYSTORE"
+            echo "NOVA_KEYSTORE_PASSWORD=$NOVA_KEYSTORE_PASSWORD"
+            echo "NOVA_KEY_ALIAS=$NOVA_KEY_ALIAS"
+            echo "NOVA_KEY_PASSWORD=$NOVA_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Ultimate Player stable release APK
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :app:assembleStableRelease
@@ -75,7 +98,7 @@ jobs:
       - name: Upload official CloudStream APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ultimate-Player-Next-Gen-Official-CloudStream
+          name: Ultimate-Player-Next-Gen-Candidate
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 30
