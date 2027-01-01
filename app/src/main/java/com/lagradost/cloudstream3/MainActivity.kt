@@ -1314,6 +1314,20 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         }
 
+        binding?.root?.let { contentRoot ->
+            val catalogButton = android.widget.Button(this).apply {
+                text = "ONLINE CATALOG"
+                isAllCaps = false
+                setOnClickListener { startActivity(Intent(this@MainActivity, OnlineCatalogActivity::class.java)) }
+            }
+            val params = android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM or android.view.Gravity.END
+            ).apply { setMargins(0, 0, 16.toPx, 16.toPx) }
+            (contentRoot as? android.view.ViewGroup)?.addView(catalogButton, params)
+        }
+
         // overscan
         val padding = settingsManager.getInt(getString(R.string.overscan_key), 0).toPx
         binding?.homeRoot?.setPadding(padding, padding, padding, padding)
