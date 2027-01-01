@@ -19,7 +19,7 @@ object Globals {
     const val EMULATOR: Int = 0b00100
 
     @Volatile
-    private var layoutId: Int = PHONE
+    private var layoutId: Int = -1
 
     fun Context.updateTv() {
         val type = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
