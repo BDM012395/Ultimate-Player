@@ -12,7 +12,6 @@ import android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
  * is intentionally replaced with safe device-configuration defaults.
  */
 object Globals {
-    @JvmField
     var beneneCount: Int = 0
 
     const val PHONE: Int = 0b00001
@@ -28,12 +27,10 @@ object Globals {
     }
 
     /** Returns true if the current orientation is landscape. */
-    @JvmStatic
     fun isLandscape(): Boolean =
         isLayout(TV or EMULATOR) ||
             Resources.getSystem().configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     /** Compatible with CloudStream's bit-flag layout query. */
-    @JvmStatic
     fun isLayout(flags: Int): Boolean = (layoutId and flags) != 0
 }
