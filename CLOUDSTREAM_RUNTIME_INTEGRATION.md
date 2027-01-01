@@ -9,8 +9,9 @@ No CloudStream application UI, launcher, application identity, updater, or separ
 ## Pinned upstream baseline
 
 - Upstream source: https://github.com/recloudstream/cloudstream
-- Release: **v4.9.1**
-- Exact pinned commit: `c92e0cf02eda0429fbb4b2fcea4b528cb65aa9fb`
+- Release baseline: **v4.9.1 compatibility lineage; audited upstream snapshot is newer than the v4.9.1 tag**
+- Exact pinned commit: `f2ffe6a21b62d1e79ae0db31db7fe5cfa4eef57c`
+- The pinned snapshot is 53 commits ahead of the v4.9.1 stable tag; do not describe the submodule as an exact v4.9.1 source checkout.
 - Source is included as the `cloudstream-upstream/` Git submodule.
 - License: GNU General Public License v3.0; complete license text is in `licenses/CLOUDSTREAM-GPL-3.0.txt`.
 - Runtime API module: `library`, published by its upstream build as `com.lagradost.api:library-android:1.0.1`.
@@ -30,6 +31,12 @@ No CloudStream application UI, launcher, application identity, updater, or separ
 CloudStream v4.9.1 uses Kotlin 2.4.0, AGP 9.1.1, and a Gradle 9.4.1 wrapper. The app build has therefore been aligned to those compiler/plugin versions while retaining its existing application ID, namespace, target SDK 35, Media3 1.5.1 player, and NOVA signing environment.
 
 The CI validation job checks out the exact CloudStream submodule commit, builds and publishes the upstream JVM API library to the runner's local Maven repository, and then builds Ultimate Player against that pinned API. This avoids depending on a JitPack prebuilt artifact and ensures the API used by the app is built from the included source. The CI image currently provides Android API 36, so the upstream library's compileSdk catalog value is overridden to 36 only in the ephemeral CI checkout; no upstream submodule source or committed upstream build file is modified.
+
+## Runtime scope and compatibility boundary
+
+The upstream source is used as the provider API/runtime reference, not as a drop-in CloudStream application shell. Ultimate Player currently supplies a deliberately small Android `Plugin` compatibility class and its own extension loader. App-shell facilities such as CloudStream video click actions and their UI/player dependencies are not automatically available to third-party extensions. Any future compatibility additions must include their complete dependency surface and lifecycle cleanup; adding isolated class-name shims is unsafe.
+
+The current loader has a provider rollback cleanup path, but it is not a complete port of upstream `PluginManager` unload/update lifecycle. This is a known integration limitation to resolve and test before claiming full CloudStream runtime parity.
 
 ## Verification status and remaining acceptance tests
 
