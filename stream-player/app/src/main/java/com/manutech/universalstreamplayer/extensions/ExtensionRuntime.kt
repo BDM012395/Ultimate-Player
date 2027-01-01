@@ -178,12 +178,37 @@ object ExtensionRuntime {
                 // Third-party provider startup can block indefinitely. Bound the wait
                 // so UI screens can report a failed provider instead of spinning forever.
                 val task = FutureTask<LoadedExtension> {
-                    load(context.applicationContext, file, hash.readText().trim())
+                    val extension = load(context.applicationContext, file, hash.readText().trim())
+                    if (Thread.currentThread().isInterrupted) {
+                        // A timed-out FutureTask may continue running when provider
+                        // code ignores interruption. Clean up only after load() has
+                        // returned, so late registrations cannot survive the timeout.
+                        runCatching {
+                            extension.plugin.javaClass.superclass
+                                ?.getMethod("beforeUnload")
+                                ?.invoke(extension.plugin)
+                        }.onFailure {
+                            android.util.Log.w("ExtensionRuntime", "Late provider cleanup hook failed for " + file.name, it)
+                        }
+                        runCatching {
+                            removeRegisteredProviders(context.applicationContext, file.canonicalPath)
+                        }.onFailure {
+                            android.util.Log.w("ExtensionRuntime", "Late provider registry cleanup failed for " + file.name, it)
+                        }
+                        loadResponseCache.clear()
+                        throw InterruptedException("Provider load completed after its startup timeout.")
+                    }
+                    extension
                 }
                 Thread(task, "provider-load-" + file.name).apply { isDaemon = true }.start()
                 return try {
                     task.get(20, TimeUnit.SECONDS)
                 } catch (error: java.util.concurrent.TimeoutException) {
+                    // FutureTask.cancel(true) interrupts the loader thread but cannot
+                    // force-stop provider code that ignores interruption. If that code
+                    // later returns from load(), the worker must undo its registrations
+                    // before it exits; otherwise a timed-out package can register after
+                    // the previous version has already been restored.
                     task.cancel(true)
                     android.util.Log.e("ExtensionRuntime", "Timed out loading installed provider " + file.name, error)
                     null
