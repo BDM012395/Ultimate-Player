@@ -154,6 +154,8 @@
 
         Not exported to prevent bypassing the AccountSelectActivity
         -->
+        <activity android:name=".OnlineCatalogActivity" android:exported="false" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
