@@ -89,6 +89,10 @@ jobs:
           fi
           echo "Release APK compilation completed."
 
+      - name: Compile CloudStream runtime instrumentation tests
+        working-directory: stream-player
+        run: gradle --no-daemon :app:compileDebugAndroidTestKotlin
+
       - name: Verify APK identity and NOVA certificate
         run: |
           set -euo pipefail

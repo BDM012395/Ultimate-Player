@@ -48,4 +48,24 @@ class CloudStreamProviderRuntimeSmokeTest {
             it.url.startsWith("https://", true) || it.url.startsWith("http://", true)
         })
     }
+
+    @Test
+    fun cloudStreamAppGlobalsCompatibilitySurfaceIsPresent() {
+        val globals = Class.forName("com.lagradost.cloudstream3.ui.settings.Globals")
+        val instance = globals.getField("INSTANCE").get(null)
+        assertTrue("Globals.isLayout(Int) must be available", globals.methods.any {
+            it.name == "isLayout" && it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType!!))
+        })
+        assertTrue("Globals.isLandscape() must be available", globals.methods.any {
+            it.name == "isLandscape" && it.parameterCount == 0
+        })
+        val isLayout = globals.getMethod("isLayout", Int::class.javaPrimitiveType)
+        assertFalse("Official CloudStream starts with an invalid layout until updateTv()", isLayout.invoke(instance, 1) as Boolean)
+        val updateTv = globals.getMethod("updateTv", Context::class.java)
+        updateTv.invoke(instance, ApplicationProvider.getApplicationContext<Context>())
+        val phone = isLayout.invoke(instance, 1) as Boolean
+        val tv = isLayout.invoke(instance, 2) as Boolean
+        assertTrue("updateTv(Context) must select exactly one device layout", phone.xor(tv))
+        assertTrue("Globals.isLandscape() must execute", globals.getMethod("isLandscape").invoke(instance) is Boolean)
+    }
 }
