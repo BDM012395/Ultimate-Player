@@ -64,7 +64,6 @@ jobs:
           APK="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
           test -n "$APK"
           echo "path=$APK" >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "$APK")" >> "$GITHUB_OUTPUT"
 
       - name: Upload official CloudStream APK
         uses: actions/upload-artifact@v4
