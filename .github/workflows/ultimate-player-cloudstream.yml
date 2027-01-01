@@ -108,18 +108,8 @@ jobs:
                       path.write_text(updated)
 
           versions = Path("gradle/libs.versions.toml")
-          v = versions.read_text().replace('versionCode = "68"', 'versionCode = "85"').replace('versionName = "4.9.1"', 'versionName = "0.9.44"')
+          v = versions.read_text().replace('versionCode = "68"', 'versionCode = "86"').replace('versionName = "4.9.1"', 'versionName = "0.9.45"')
           versions.write_text(v)
-
-          # Keep provider language flags visible like the official app, regardless of
-          # whether the user selected one language or multiple languages.
-          home = Path("app/src/main/java/com/lagradost/cloudstream3/ui/home/HomeFragment.kt")
-          home_text = home.read_text()
-          old_flag_logic = 'if (isMultiLang) "${getFlagFromIso(it.lang)?.plus(" ") ?: ""}$displayName" else displayName'
-          new_flag_logic = '"${getFlagFromIso(it.lang)?.plus(" ") ?: ""}$displayName"'
-          if old_flag_logic not in home_text:
-              raise SystemExit("Expected provider flag logic not found; aborting")
-          home.write_text(home_text.replace(old_flag_logic, new_flag_logic, 1))
 
           # Point the in-app updater at Ultimate Player's own GitHub Releases.
           releases = Path("app/src/main/java/com/lagradost/cloudstream3/ui/settings/GithubReleases.kt")
@@ -132,6 +122,15 @@ jobs:
           strings = Path("app/src/main/res/values/strings.xml")
           if strings.exists():
               strings.write_text(strings.read_text().replace(">CloudStream<", ">Ultimate Player<"))
+
+          # Select only the APK whose filename matches the latest release version.
+          updater = Path("app/src/main/java/com/lagradost/cloudstream3/ui/settings/GithubReleases.kt")
+          updater_text = updater.read_text()
+          old_asset_filter = "asset.contentType == contentType"
+          new_asset_filter = 'asset.contentType == contentType && asset.name == latestRelease.tagName.removePrefix("v") + ".apk"'
+          if old_asset_filter not in updater_text:
+              raise SystemExit("Expected upstream updater asset filter not found; aborting")
+          updater.write_text(updater_text.replace(old_asset_filter, new_asset_filter, 1))
 
           # Upstream Kotlin classes remain in com.lagradost.cloudstream3.
           # Relative manifest class names must not resolve against the branded namespace.
@@ -204,35 +203,36 @@ jobs:
           APK_FP="$(sed -n 's/.*certificate SHA-256 digest: //p' /tmp/apk-certs.txt | head -n 1 | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
           KEY_FP="$(awk '/SHA256:/{print $2; exit}' /tmp/nova-certs.txt | tr -d ':' | tr '[:lower:]' '[:upper:]')"
           test -n "$APK_FP" && test "$APK_FP" = "$KEY_FP"
-          "$AAPT" dump badging "$APK" | grep -F "package: name='com.manutech.universalplayer.clone' versionCode='85' versionName='0.9.44'"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.manutech.universalplayer.clone' versionCode='86' versionName='0.9.45'"
 
 
       - name: Prepare version-named APK for in-app updater
         shell: bash
         run: |
           set -euo pipefail
-          APK="$(find app/build/outputs/apk/stable/release -maxdepth 1 -type f -name '*.apk' ! -name '0.9.44.apk' | head -n 1)"
+          APK="$(find app/build/outputs/apk/stable/release -maxdepth 1 -type f -name '*.apk' ! -name '0.9.45.apk' | head -n 1)"
           test -n "$APK"
-          cp "$APK" app/build/outputs/apk/stable/release/0.9.44.apk
-          test -s app/build/outputs/apk/stable/release/0.9.44.apk
+          cp "$APK" app/build/outputs/apk/stable/release/0.9.45.apk
+          test -s app/build/outputs/apk/stable/release/0.9.45.apk
 
       - name: Upload APK artifact for manual QA
         uses: actions/upload-artifact@v4
         with:
-          name: Ultimate-Player-Next-Gen-0.9.44
-          path: app/build/outputs/apk/stable/release/0.9.44.apk
+          name: Ultimate-Player-Next-Gen-0.9.45
+          path: app/build/outputs/apk/stable/release/0.9.45.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish APK to GitHub Releases for in-app updates
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.9.44
-          name: Ultimate Player v0.9.44
+          tag_name: v0.9.45
+          name: Ultimate Player v0.9.45
           body: |
             Ultimate Player update.
-            - Provider language flags are always visible in the provider selector.
-            - In-app updates now check Ultimate Player releases.
-          files: app/build/outputs/apk/stable/release/0.9.44.apk
+            - Provider selector language flags use the unchanged official CloudStream implementation.
+            - In-app updates check Ultimate Player releases and match the APK filename to the release version.
+          files: app/build/outputs/apk/stable/release/0.9.45.apk
           fail_on_unmatched_files: true
           make_latest: true
+          target_commitish: ${{ github.sha }}
