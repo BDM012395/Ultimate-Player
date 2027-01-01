@@ -41,6 +41,14 @@ jobs:
           sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*37/compileSdk = 36/g; s/compileSdkVersion\(?[[:space:]]*37\)?/compileSdkVersion(36)/g' gradle/libs.versions.toml app/build.gradle.kts 2>/dev/null || true
           # Preserve CloudStream internals while applying the Ultimate Player brand and app ID.
           sed -i 's/applicationId = "com.lagradost.cloudstream3"/applicationId = "com.manutech.universalplayer.clone"/' app/build.gradle.kts
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/build.gradle.kts')
+          s = p.read_text()
+          s = s.replace('    signingConfigs {\n', '    signingConfigs {\n        if (System.getenv("NOVA_KEYSTORE_FILE") != null) {\n            create("novaStable") {\n                storeFile = file(System.getenv("NOVA_KEYSTORE_FILE"))\n                storePassword = System.getenv("NOVA_KEYSTORE_PASSWORD")\n                keyAlias = System.getenv("NOVA_KEY_ALIAS")\n                keyPassword = System.getenv("NOVA_KEY_PASSWORD")\n            }\n        }\n', 1)
+          s = s.replace('        create("stable") {\n            dimension = "state"\n        }', '        create("stable") {\n            dimension = "state"\n            if (signingConfigs.names.contains("novaStable")) {\n                signingConfig = signingConfigs.getByName("novaStable")\n            } else {\n                throw GradleException("NOVA Stable Signing Key is not configured")\n            }\n        }')
+          p.write_text(s)
+          PY
           sed -i 's/versionCode = "68"/versionCode = "84"/; s/versionName = "4.9.1"/versionName = "0.9.43"/' gradle/libs.versions.toml
           sed -i 's/>CloudStream</>Ultimate Player</g' app/src/main/res/values/strings.xml
           git status --short
