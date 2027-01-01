@@ -142,7 +142,7 @@ jobs:
               manifest_text
           )
           manifest_text = manifest_text.replace(
-              '        <activity\\n            android:name="com.lagradost.cloudstream3.MainActivity"',
+              '        <activity\n            android:name="com.lagradost.cloudstream3.MainActivity"',
               '        <activity android:name="com.lagradost.cloudstream3.OnlineCatalogActivity" android:exported="false" />\n\n        <activity\n            android:name="com.lagradost.cloudstream3.MainActivity"',
               1
           )
@@ -240,7 +240,7 @@ jobs:
           APK="$(find app/build/outputs/apk/stable/release -maxdepth 1 -type f -name '*.apk' ! -name '0.9.46.apk' | head -n 1)"
           test -n "$APK"
           cp "$APK" app/build/outputs/apk/stable/release/0.9.46.apk
-          test -s app/build/outputs/apk/stable/release/0.9.45.apk
+          test -s app/build/outputs/apk/stable/release/0.9.46.apk
 
       - name: Upload APK artifact for manual QA
         uses: actions/upload-artifact@v4
@@ -258,7 +258,8 @@ jobs:
           body: |
             Ultimate Player update.
             - Provider selector language flags use the unchanged official CloudStream implementation.
-            - In-app updates check Ultimate Player releases and match the APK filename to the release version.\n            - Added the standalone Online Catalog manager for Cloudflare and GitHub sources.
+            - In-app updates check Ultimate Player releases and match the APK filename to the release version.
+            - Added the standalone Online Catalog manager for Cloudflare and GitHub sources.
           files: app/build/outputs/apk/stable/release/0.9.45.apk
           fail_on_unmatched_files: true
           make_latest: true
