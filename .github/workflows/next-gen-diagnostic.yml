@@ -5,6 +5,7 @@ name: Next Gen Workflow Lint
       - next-gen-pure-cloudstream
     paths:
       - .github/workflows/next-gen-diagnostic.yml
+      - .github/workflows/next-gen-build.yml
   workflow_dispatch:
 permissions:
   contents: read
