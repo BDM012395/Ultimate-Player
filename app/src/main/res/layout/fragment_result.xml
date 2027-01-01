@@ -717,6 +717,16 @@
                                     <requestFocus />
 
                                 </com.google.android.material.button.MaterialButton>
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/result_add_to_catalog"
+                                    style="@style/WhiteButton"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="ADD TO CATALOG"
+                                    android:visibility="gone"
+                                    app:icon="@drawable/ic_baseline_add_24" />
                             </LinearLayout>
                             <!--<com.google.android.material.button.MaterialButton
                                     android:nextFocusUp="@id/result_play_movie"
