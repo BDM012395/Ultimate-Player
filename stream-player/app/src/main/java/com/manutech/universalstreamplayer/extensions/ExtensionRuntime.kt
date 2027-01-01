@@ -128,12 +128,31 @@ object ExtensionRuntime {
             }
         }
 
-        reflectionStage("Plugin load for " + displayName) {
-            val androidLoad = pluginClass.methods.firstOrNull { method -> method.name == "load" && method.parameterTypes.contentEquals(arrayOf(Context::class.java)) }
-            if (androidLoad != null) androidLoad.invoke(plugin, context)
-            else basePluginClass.getMethod("load").invoke(plugin)
+        // A plugin can register providers/extractors before its load() method throws,
+        // or registry initialization can fail after load() returns. Roll back both
+        // registries and invoke the upstream lifecycle hook so a failed package cannot
+        // leave partially registered providers in the host process.
+        try {
+            reflectionStage("Plugin load for " + displayName) {
+                val androidLoad = pluginClass.methods.firstOrNull { method -> method.name == "load" && method.parameterTypes.contentEquals(arrayOf(Context::class.java)) }
+                if (androidLoad != null) androidLoad.invoke(plugin, context)
+                else basePluginClass.getMethod("load").invoke(plugin)
+            }
+            reflectionStage("Provider registry initialization for " + displayName) { initializeProviderRegistry(context) }
+        } catch (error: Throwable) {
+            runCatching {
+                basePluginClass.getMethod("beforeUnload").invoke(plugin)
+            }.onFailure { cleanupError ->
+                error.addSuppressed(cleanupError)
+            }
+            runCatching {
+                removeRegisteredProviders(context, canonicalFile.absolutePath)
+            }.onFailure { cleanupError ->
+                error.addSuppressed(cleanupError)
+            }
+            loadResponseCache.clear()
+            throw error
         }
-        reflectionStage("Provider registry initialization for " + displayName) { initializeProviderRegistry(context) }
         val loadedExtension = LoadedExtension(
             internalName = internalName,
             displayName = displayName,
