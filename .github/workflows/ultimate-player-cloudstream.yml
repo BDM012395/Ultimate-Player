@@ -5,6 +5,7 @@ on:
       - next-gen-pure-cloudstream
     paths:
       - .github/workflows/ultimate-player-cloudstream.yml
+      - app/src/main/java/com/lagradost/cloudstream3/OnlineCatalogActivity.kt
   workflow_dispatch:
 
 permissions:
