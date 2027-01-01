@@ -1565,7 +1565,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         val title = EditText(this).apply { hint = "Title"; setText(prefill?.optString("title")?.takeIf { it.isNotBlank() } ?: editing?.second?.optString("title").orEmpty()) }
         val fullPackage = EditText(this).apply {
-            hint = "Paste complete NOVA_PLAYBACK_V1 package here (optional)"
+            hint = "Paste NOVA package OR any direct stream link here (optional)"
             minLines = 3
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             setText(prefill?.optString("package").orEmpty())
@@ -1761,33 +1761,48 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
         val drmJson = EditText(this).apply {
-            hint = "DRM config JSON (license-server settings only; no keys)"
+            hint = "DRM config JSON (license-server settings only)"
             setText(prefill?.optJSONObject("drm")?.toString(2) ?: editing?.second?.optJSONObject("drm")?.toString().orEmpty())
             minLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
+        val clearKeyInput = EditText(this).apply {
+            hint = "ClearKey KID:KEY (optional; stored encrypted)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setText(prefill?.optString("clearKey")?.takeUnless { it == "null" }.orEmpty())
+        }
         val autoFill = Button(this).apply {
-            text = "AUTO-FILL FROM COMPLETE PACKAGE"
+            text = "AUTO-FILL FROM PACKAGE OR LINK"
+            isAllCaps = false
             setOnClickListener {
                 try {
-                    val raw = fullPackage.text.toString().trim()
-                    val prefix = "NOVA_PLAYBACK_V1:"
-                    if (!raw.startsWith(prefix)) throw IllegalArgumentException("Package must start with NOVA_PLAYBACK_V1:")
-                    val payload = JSONObject(raw.removePrefix(prefix))
-                    val url = payload.optString("url").ifBlank { payload.optString("streamUrl") }
-                    if (url.isBlank()) throw IllegalArgumentException("Package URL is missing.")
-                    stream.setText(url)
-                    mimeType.setText(payload.optString("mimeType").takeUnless { it == "null" }.orEmpty())
-                    headersJson.setText(payload.optJSONObject("headers")?.toString(2).orEmpty())
+                    val raw = fullPackage.text.toString().trim().ifBlank { stream.text.toString().trim() }
+                    if (raw.isBlank()) throw IllegalArgumentException("पहले NOVA package या HTTP/HTTPS link डालें।")
+                    val parsedInput = parseStreamInput(raw)
+                    val payload = if (raw.startsWith("NOVA_PLAYBACK_V1:")) JSONObject(raw.removePrefix("NOVA_PLAYBACK_V1:")) else JSONObject()
+                    stream.setText(parsedInput.manifestUrl)
+                    mimeType.setText(parsedInput.mimeType ?: payload.optString("mimeType").takeUnless { it == "null" }.orEmpty())
+                    val mergedHeaders = JSONObject(payload.optJSONObject("headers")?.toString() ?: "{}")
+                    parsedInput.headers.forEach { (name, value) -> mergedHeaders.put(name, value) }
+                    headersJson.setText(if (mergedHeaders.length() > 0) mergedHeaders.toString(2) else "")
                     val drm = payload.optJSONObject("drm")
                     if (drm != null) {
                         val safeDrm = JSONObject(drm.toString())
                         listOf("key", "keys", "clearKey", "contentKey", "password", "token", "authorization").forEach { safeDrm.remove(it) }
                         drmJson.setText(safeDrm.toString(2))
-                    } else drmJson.setText("")
-                    Toast.makeText(this@MainActivity, "URL, MIME, headers and non-secret DRM settings filled. Any content key was intentionally excluded.", Toast.LENGTH_LONG).show()
+                    }
+                    val clearKey = parsedInput.clearKey ?: payload.optString("clearKey").takeUnless { it.isBlank() || it == "null" }
+                    if (!clearKey.isNullOrBlank()) clearKeyInput.setText(clearKey)
+                    val details = buildList {
+                        add("URL")
+                        if (mergedHeaders.length() > 0) add("headers")
+                        if (!clearKey.isNullOrBlank()) add("ClearKey")
+                        if (parsedInput.mimeType != null) add("MIME")
+                        if (drm != null) add("DRM settings")
+                    }
+                    Toast.makeText(this@MainActivity, "Auto-detected: " + details.joinToString(", "), Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, e.message ?: "Invalid playback package.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, e.message ?: "Link/package could not be read.", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -1802,9 +1817,9 @@ class MainActivity : AppCompatActivity() {
             addView(metadataStatus)
              addView(description); addView(year); addView(genre); addView(rating)
             addView(industry); addView(language); addView(country); addView(tags); addView(featured); addView(trending)
-            addView(mimeType); addView(headersJson); addView(drmJson)
+            addView(mimeType); addView(headersJson); addView(drmJson); addView(clearKeyInput)
             addView(TextView(this@MainActivity).apply {
-                text = "Security: this catalog is public. Never enter ClearKey values, content keys, passwords, or private tokens here."
+                text = "Security: playback settings and ClearKey values are stored in the encrypted private playback package, not in the public catalog. Never enter account passwords or unrelated private tokens."
                 setTextColor(0xFFFFB86B.toInt())
                 setPadding(0, dp(8), 0, dp(4))
             })
@@ -1830,15 +1845,32 @@ class MainActivity : AppCompatActivity() {
                         val drmObject = try { if (drmText.isBlank()) JSONObject() else JSONObject(drmText) }
                             catch (_: Exception) { Toast.makeText(this, "DRM config must be valid JSON object.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
                         val playback = try {
-                            val packageObject = if (rawPackage.startsWith("NOVA_PLAYBACK_V1:")) JSONObject(rawPackage.removePrefix("NOVA_PLAYBACK_V1:"))
-                            else JSONObject().put("url", urlText).put("headers", headersObject).put("drm", drmObject)
-                                .put("mimeType", mimeType.text.toString().trim())
+                            // Keep NOVA packages compatible and also accept raw external URLs.
+                            // parseStreamInput separates supported DRM/header suffixes from the URL.
+                            val input = rawPackage.ifBlank { urlText }
+                            require(input.isNotBlank()) { "Paste a NOVA package or an HTTP/HTTPS stream URL." }
+                            val parsedInput = parseStreamInput(input)
+                            val packageObject = if (input.startsWith("NOVA_PLAYBACK_V1:")) JSONObject(input.removePrefix("NOVA_PLAYBACK_V1:"))
+                                else JSONObject().put("url", parsedInput.manifestUrl)
                             if (packageObject.optString("url").isBlank() && packageObject.optString("streamUrl").isNotBlank()) {
                                 packageObject.put("url", packageObject.optString("streamUrl"))
                             }
+                            val mergedHeaders = packageObject.optJSONObject("headers") ?: JSONObject()
+                            parsedInput.headers.forEach { (header, value) -> mergedHeaders.put(header, value) }
+                            headersObject.keys().forEach { header -> mergedHeaders.put(header, headersObject.optString(header)) }
+                            if (mergedHeaders.length() > 0) packageObject.put("headers", mergedHeaders)
+                            if (drmObject.length() > 0) packageObject.put("drm", drmObject)
+                            if (mimeType.text.toString().trim().isNotBlank()) packageObject.put("mimeType", mimeType.text.toString().trim())
+                            val clearKey = clearKeyInput.text.toString().trim()
+                                .ifBlank { parsedInput.clearKey.orEmpty() }
+                                .ifBlank { packageObject.optString("clearKey").takeUnless { it == "null" }.orEmpty() }
+                            if (clearKey.isNotBlank()) {
+                                require(parseClearKey(clearKey) != null) { "ClearKey must be a valid 32-hex KID:32-hex KEY pair." }
+                                packageObject.put("clearKey", clearKey)
+                            }
                             packageObject
                         } catch (e: Exception) {
-                            Toast.makeText(this, e.message ?: "Invalid playback package.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, e.message ?: "Invalid playback package or stream link.", Toast.LENGTH_LONG).show()
                             return@setOnClickListener
                         }
                         val privateUrl = playback.optString("url").ifBlank { playback.optString("streamUrl") }
