@@ -1,7 +1,7 @@
 {
-  "version": "0.9.33",
-  "versionCode": 74,
+  "version": "0.9.34",
+  "versionCode": 75,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.33/Ultimate-Player.apk",
-  "releaseNotes": "Ultimate Player v0.9.33: Corrected Ultimate Player branding across the release and APK naming. Preserved the existing package identity and stable signing configuration. Includes the provider movie resolution fallback from v0.9.32."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.34/Ultimate-Player.apk",
+  "releaseNotes": "Ultimate Player v0.9.34: Add support for pasting raw external stream URLs as well as existing NOVA playback packages in the Online Catalog form. Auto-fill detects direct links and supported pipe-style headers/ClearKey parameters; playback configuration remains encrypted in the private Cloudflare playback store. Existing NOVA package support is preserved."
 }
