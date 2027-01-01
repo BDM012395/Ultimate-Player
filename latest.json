@@ -1,7 +1,7 @@
 {
-  "version": "0.9.40",
-  "versionCode": 81,
+  "version": "0.9.41",
+  "versionCode": 82,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.40/Ultimate-Player.apk",
-  "releaseNotes": "Ultimate Player v0.9.40: Fixes Extensions & Providers screen loading by isolating repository refresh work from installed-provider startup. Preserves app identity and NOVA signing identity."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.41/Ultimate-Player.apk",
+  "releaseNotes": "Ultimate Player v0.9.41: Fixes installed-provider startup deadlock by avoiding holding the provider registry lock while waiting for provider loading. Preserves app identity and NOVA signing identity."
 }
