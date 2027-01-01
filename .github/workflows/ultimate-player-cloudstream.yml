@@ -166,7 +166,7 @@ jobs:
           "$APKSIGNER" verify --verbose "$APK"
           "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/apk-certs.txt
           keytool -list -v -keystore "$NOVA_KEYSTORE_FILE" -storepass "$NOVA_KEYSTORE_PASSWORD" -alias "$NOVA_KEY_ALIAS" | tee /tmp/nova-certs.txt
-          APK_FP="$(sed -n 's/Signer #1 certificate SHA-256 digest: //p' /tmp/apk-certs.txt | head -n 1 | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          APK_FP="$(sed -n 's/.*certificate SHA-256 digest: //p' /tmp/apk-certs.txt | head -n 1 | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
           KEY_FP="$(awk '/SHA256:/{print $2; exit}' /tmp/nova-certs.txt | tr -d ':' | tr '[:lower:]' '[:upper:]')"
           test -n "$APK_FP" && test "$APK_FP" = "$KEY_FP"
           "$AAPT" dump badging "$APK" | grep -F "package: name='com.manutech.universalplayer.clone' versionCode='84' versionName='0.9.43'"
