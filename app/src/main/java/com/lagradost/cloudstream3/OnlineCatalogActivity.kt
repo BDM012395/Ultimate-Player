@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3
 import android.app.Activity
 import android.os.Bundle
 import android.text.InputType
+import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import org.json.JSONArray
@@ -12,22 +13,415 @@ import java.net.URL
 import java.util.UUID
 
 class OnlineCatalogActivity : Activity() {
- private val defaultEndpoint="https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev/v1/admin/catalog"
- private val prefs by lazy { getSharedPreferences("catalog_admin_settings",MODE_PRIVATE) }
- private var endpoint=defaultEndpoint
- private var adminKey=""
- private var catalog=JSONObject()
- private lateinit var root:LinearLayout
- override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState); root=LinearLayout(this).apply{orientation=1;setPadding(18,18,18,18)};setContentView(root);title="Ultimate Player · Online Catalog";home() }
- private fun btn(s:String,f:()->Unit)=Button(this).apply{text=s;isAllCaps=false;setOnClickListener{f()}}
- private fun home(){root.removeAllViews();root.addView(TextView(this).apply{text="ONLINE CATALOG";textSize=22f});root.addView(btn("MANAGE ONLINE CATALOG"){loginOrLoad()});root.addView(btn("LOGOUT"){adminKey="";toast("Logged out");home()})}
- private fun loginOrLoad(){if(adminKey.isNotBlank())loadCatalog() else login()}
- private fun login(){val ep=EditText(this).apply{setText(prefs.getString("endpoint",defaultEndpoint));hint="HTTPS Worker endpoint"};val k=EditText(this).apply{hint="Admin API key";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD};val box=LinearLayout(this).apply{orientation=1;addView(ep);addView(k)};AlertDialog.Builder(this).setTitle("Cloudflare Admin Login").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Login"){_,_->val u=ep.text.toString().trim();val secret=k.text.toString();if(!u.startsWith("https://")||!u.endsWith("/v1/admin/catalog")||secret.isBlank()){toast("Valid HTTPS endpoint and key required");return@setPositiveButton};Thread{try{api(u,secret,"GET");endpoint=u;adminKey=secret;prefs.edit().putString("endpoint",u).apply();runOnUiThread{loadCatalog()}}catch(e:Exception){runOnUiThread{error(e)}}}.start()}.show()}
- private fun loadCatalog(){Thread{try{val response=api(endpoint,adminKey,"GET");catalog=response.optJSONObject("catalog")?:throw Exception("Catalog missing");runOnUiThread{renderCatalog()}}catch(e:Exception){runOnUiThread{error(e)}}}.start()}
- private fun renderCatalog(){root.removeAllViews();root.addView(TextView(this).apply{text="ONLINE CATALOG MANAGEMENT";textSize=20f});root.addView(btn("LOGOUT"){adminKey="";catalog=JSONObject();toast("Logged out");home()});root.addView(btn("+ ADD ITEM"){editItem(null)});root.addView(btn("PUBLISH / UPDATE"){publish()});root.addView(btn("REFRESH"){loadCatalog()});val scroll=ScrollView(this);val list=LinearLayout(this).apply{orientation=1};scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));val cats=catalog.optJSONArray("categories")?:JSONArray();for(i in 0 until cats.length()){val group=cats.optJSONObject(i)?:continue;val items=group.optJSONArray("items")?:JSONArray();list.addView(TextView(this).apply{text=group.optString("name",group.optString("id"))+" ("+items.length()+")";textSize=18f});for(j in 0 until items.length()){val item=items.optJSONObject(j)?:continue;list.addView(btn(item.optString("title","Untitled")){AlertDialog.Builder(this).setTitle(item.optString("title")).setItems(arrayOf("View","Edit","Enable / Disable","Delete")){_,choice->when(choice){0->AlertDialog.Builder(this).setMessage(item.toString(2)).setPositiveButton("OK",null).show();1->editItem(group.optString("id") to item);2->{item.put("enabled",!item.optBoolean("enabled",true));renderCatalog()};3->AlertDialog.Builder(this).setMessage("Delete this item?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->val kept=JSONArray();for(n in 0 until items.length())if(items.optJSONObject(n)?.optString("id")!=item.optString("id"))kept.put(items.optJSONObject(n));group.put("items",kept);renderCatalog()}.show()}}.show()})}}}
- private fun editItem(edit:Pair<String,JSONObject>?){val cats=catalog.optJSONArray("categories")?:JSONArray();val ids=mutableListOf<String>();val labels=mutableListOf<String>();for(i in 0 until cats.length()){cats.optJSONObject(i)?.let{ids.add(it.optString("id"));labels.add(it.optString("name",it.optString("id")))}};val title=EditText(this).apply{hint="Title";setText(edit?.second?.optString("title")?: "")};val url=EditText(this).apply{hint="Stream URL";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI;setText(edit?.second?.let { it.optString("streamUrl").ifBlank { it.optString("url") } } ?: "")};val poster=EditText(this).apply{hint="Poster URL (optional)";setText(edit?.second?.optString("posterUrl")?: "")};val desc=EditText(this).apply{hint="Description (optional)";minLines=2;setText(edit?.second?.optString("description")?: "")};val category=Spinner(this).apply{adapter=ArrayAdapter(this@OnlineCatalogActivity,android.R.layout.simple_spinner_dropdown_item,labels);setSelection(ids.indexOf(edit?.first).coerceAtLeast(0))};val form=LinearLayout(this).apply{orientation=1;setPadding(22,8,22,0);addView(category);addView(title);addView(url);addView(poster);addView(desc)};AlertDialog.Builder(this).setTitle(if(edit==null)"Add catalog item" else "Edit catalog item").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->val t=title.text.toString().trim();val u=url.text.toString().trim();if(t.isBlank()||!(u.startsWith("https://")||u.startsWith("http://"))){toast("Title and HTTP(S) URL required");return@setPositiveButton};val id=ids.getOrNull(category.selectedItemPosition)?:return@setPositiveButton;val target=(0 until cats.length()).mapNotNull{cats.optJSONObject(it)}.firstOrNull{it.optString("id")==id}?:return@setPositiveButton;val item=edit?.second?:JSONObject().put("id","admin-"+UUID.randomUUID());item.put("title",t).put("url",u).put("streamUrl",u).put("posterUrl",poster.text.toString().trim()).put("description",desc.text.toString().trim());if(edit==null){target.put("items",(target.optJSONArray("items")?:JSONArray()).put(item))}else if(edit.first!=id){val old=(0 until cats.length()).mapNotNull{cats.optJSONObject(it)}.firstOrNull{it.optString("id")==edit.first};val kept=JSONArray();val oldItems=old?.optJSONArray("items")?:JSONArray();for(n in 0 until oldItems.length())if(oldItems.optJSONObject(n)?.optString("id")!=item.optString("id"))kept.put(oldItems.optJSONObject(n));old?.put("items",kept);target.put("items",(target.optJSONArray("items")?:JSONArray()).put(item))};renderCatalog()}.show()}
- private fun publish(){AlertDialog.Builder(this).setMessage("Publish catalog changes to Cloudflare?").setNegativeButton("Cancel",null).setPositiveButton("Publish"){_,_->Thread{try{val result=api(endpoint,adminKey,"PUT",catalog);runOnUiThread{toast("Published "+result.optString("commit").take(12));loadCatalog()}}catch(e:Exception){runOnUiThread{error(e)}}}.start()}.show()}
- private fun api(url:String,secret:String,method:String,body:JSONObject?=null):JSONObject{val c=URL(url).openConnection() as HttpURLConnection;c.instanceFollowRedirects=false;c.requestMethod=method;c.connectTimeout=15000;c.readTimeout=25000;c.setRequestProperty("Authorization","Bearer $secret");c.setRequestProperty("Accept","application/json");if(body!=null){c.doOutput=true;c.setRequestProperty("Content-Type","application/json");c.outputStream.use{it.write(body.toString().toByteArray())}};val code=c.responseCode;val raw=(if(code in 200..299)c.inputStream else c.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty();c.disconnect();if(code !in 200..299)throw Exception("Admin API HTTP $code: "+raw.take(400));return if(raw.isBlank())JSONObject()else JSONObject(raw)}
- private fun toast(s:String){Toast.makeText(this,s,Toast.LENGTH_LONG).show()}
- private fun error(e:Exception){AlertDialog.Builder(this).setTitle("Online Catalog error").setMessage(e.message?: "Unknown error").setPositiveButton("OK",null).show()}
+    private val defaultEndpoint = "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev/v1/admin/catalog"
+    private val prefs by lazy { getSharedPreferences("catalog_admin_settings", MODE_PRIVATE) }
+    private var endpoint = defaultEndpoint
+    private var adminKey = ""
+    private var catalog = JSONObject()
+    private lateinit var root: LinearLayout
+    private var selectedCategory = "all"
+    private var searchText = ""
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 18, 18, 18)
+        }
+        setContentView(root)
+        title = "Ultimate Player · Online Catalog"
+        home()
+    }
+
+    private fun button(label: String, action: () -> Unit) =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            setOnClickListener { action() }
+        }
+
+    private fun home() {
+        root.removeAllViews()
+        root.addView(TextView(this).apply { text = "ONLINE CATALOG"; textSize = 22f })
+        root.addView(button("MANAGE ONLINE CATALOG") { loginOrLoad() })
+        root.addView(button("LOGOUT") {
+            adminKey = ""
+            catalog = JSONObject()
+            toast("Logged out")
+            home()
+        })
+    }
+
+    private fun loginOrLoad() {
+        if (adminKey.isNotBlank()) loadCatalog() else login()
+    }
+
+    private fun login() {
+        val endpointInput = EditText(this).apply {
+            setText(prefs.getString("endpoint", defaultEndpoint))
+            hint = "HTTPS Worker endpoint"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val keyInput = EditText(this).apply {
+            hint = "Admin API key"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(endpointInput)
+            addView(keyInput)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Cloudflare Admin Login")
+            .setView(form)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Login") { _, _ ->
+                val url = endpointInput.text.toString().trim()
+                val secret = keyInput.text.toString()
+                if (!url.startsWith("https://") || !url.endsWith("/v1/admin/catalog") || secret.isBlank()) {
+                    toast("Valid HTTPS endpoint and key required")
+                    return@setPositiveButton
+                }
+                Thread {
+                    try {
+                        api(url, secret, "GET")
+                        endpoint = url
+                        adminKey = secret
+                        prefs.edit().putString("endpoint", url).apply()
+                        runOnUiThread { loadCatalog() }
+                    } catch (e: Exception) {
+                        runOnUiThread { error(e) }
+                    }
+                }.start()
+            }
+            .show()
+    }
+
+    private fun loadCatalog() {
+        Thread {
+            try {
+                val response = api(endpoint, adminKey, "GET")
+                val loaded = response.optJSONObject("catalog")
+                    ?: throw Exception("Cloudflare returned no catalog.")
+                if (loaded.optInt("schemaVersion", -1) != 1 || loaded.optJSONArray("categories") == null) {
+                    throw Exception("Unsupported catalog format. No changes were made.")
+                }
+                catalog = loaded
+                runOnUiThread {
+                    selectedCategory = "all"
+                    searchText = ""
+                    renderCatalog()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { error(e) }
+            }
+        }.start()
+    }
+
+    private fun categories(): JSONArray = catalog.optJSONArray("categories") ?: JSONArray()
+
+    private fun renderCatalog() {
+        root.removeAllViews()
+        root.addView(TextView(this).apply {
+            text = "ONLINE CATALOG MANAGEMENT"
+            textSize = 20f
+        })
+        root.addView(TextView(this).apply {
+            text = "Connected to your existing Cloudflare catalog"
+            textSize = 13f
+        })
+        root.addView(button("LOGOUT") {
+            adminKey = ""
+            catalog = JSONObject()
+            toast("Logged out")
+            home()
+        })
+        root.addView(button("+ ADD ITEM") { editItem(null) })
+        root.addView(button("PUBLISH / UPDATE") { publish() })
+        root.addView(button("REFRESH FROM CLOUDFARE") { loadCatalog() })
+
+        val categoryIds = mutableListOf("all")
+        val categoryLabels = mutableListOf("All categories")
+        val cats = categories()
+        for (i in 0 until cats.length()) {
+            val group = cats.optJSONObject(i) ?: continue
+            val id = group.optString("id")
+            if (id.isNotBlank()) {
+                categoryIds.add(id)
+                categoryLabels.add(group.optString("name").ifBlank { id.replaceFirstChar { it.uppercase() } })
+            }
+        }
+        val categorySpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@OnlineCatalogActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabels)
+            setSelection(categoryIds.indexOf(selectedCategory).coerceAtLeast(0))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    selectedCategory = categoryIds.getOrElse(position) { "all" }
+                    renderItemsIntoList()
+                }
+            }
+        }
+        root.addView(categorySpinner)
+
+        val search = EditText(this).apply {
+            hint = "Search catalog title"
+            setSingleLine(true)
+            setText(searchText)
+            addTextChangedListener(SimpleTextWatcher { searchText = it; renderItemsIntoList() })
+        }
+        root.addView(search)
+
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(list)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        renderItemsIntoList(list)
+    }
+
+    private var currentList: LinearLayout? = null
+
+    private fun renderItemsIntoList(target: LinearLayout? = currentList) {
+        if (target == null) return
+        currentList = target
+        target.removeAllViews()
+        var shown = 0
+        val cats = categories()
+        for (i in 0 until cats.length()) {
+            val group = cats.optJSONObject(i) ?: continue
+            val categoryId = group.optString("id")
+            if (selectedCategory != "all" && selectedCategory != categoryId) continue
+            val items = group.optJSONArray("items") ?: JSONArray()
+            val matches = (0 until items.length()).mapNotNull { index ->
+                items.optJSONObject(index)?.let { index to it }
+            }.filter { (_, item) ->
+                item.optString("title").contains(searchText, ignoreCase = true)
+            }
+            if (matches.isEmpty()) continue
+            target.addView(TextView(this).apply {
+                text = group.optString("name").ifBlank { categoryId } + " (" + matches.size + ")"
+                textSize = 18f
+                setPadding(0, 14, 0, 6)
+            })
+            for ((_, item) in matches) {
+                shown++
+                val status = if (item.optBoolean("enabled", true)) "Enabled" else "Disabled"
+                target.addView(button(item.optString("title", "Untitled") + " · " + status) {
+                    showItemActions(categoryId, item)
+                })
+            }
+        }
+        if (shown == 0) {
+            target.addView(TextView(this).apply {
+                text = "No matching catalog items."
+                setPadding(0, 20, 0, 20)
+            })
+        }
+    }
+
+    private fun showItemActions(categoryId: String, item: JSONObject) {
+        AlertDialog.Builder(this)
+            .setTitle(item.optString("title", "Catalog item"))
+            .setItems(arrayOf("View details", "Edit metadata", "Enable / Disable", "Delete")) { _, choice ->
+                when (choice) {
+                    0 -> AlertDialog.Builder(this)
+                        .setMessage(item.toString(2))
+                        .setPositiveButton("OK", null)
+                        .show()
+                    1 -> editItem(categoryId to item)
+                    2 -> {
+                        item.put("enabled", !item.optBoolean("enabled", true))
+                        renderItemsIntoList()
+                    }
+                    3 -> AlertDialog.Builder(this)
+                        .setMessage("Delete this item from the existing catalog?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ ->
+                            val group = findCategory(categoryId) ?: return@setPositiveButton
+                            val oldItems = group.optJSONArray("items") ?: JSONArray()
+                            val kept = JSONArray()
+                            for (i in 0 until oldItems.length()) {
+                                val candidate = oldItems.optJSONObject(i) ?: continue
+                                if (candidate.optString("id") != item.optString("id")) kept.put(candidate)
+                            }
+                            group.put("items", kept)
+                            renderItemsIntoList()
+                        }
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun findCategory(id: String): JSONObject? {
+        val cats = categories()
+        for (i in 0 until cats.length()) {
+            val group = cats.optJSONObject(i) ?: continue
+            if (group.optString("id") == id) return group
+        }
+        return null
+    }
+
+    private fun editItem(edit: Pair<String, JSONObject>?) {
+        val cats = categories()
+        val ids = mutableListOf<String>()
+        val labels = mutableListOf<String>()
+        for (i in 0 until cats.length()) {
+            val group = cats.optJSONObject(i) ?: continue
+            ids.add(group.optString("id"))
+            labels.add(group.optString("name").ifBlank { group.optString("id") })
+        }
+
+        // Clone the existing JSON object so every field not shown in this form survives an edit.
+        val existing = edit?.second?.let { JSONObject(it.toString()) }
+        val hasPrivatePlayback = !existing?.optString("playbackConfigId").isNullOrBlank()
+        val titleInput = EditText(this).apply {
+            hint = "Title"
+            setText(existing?.optString("title") ?: "")
+        }
+        val streamInput = EditText(this).apply {
+            hint = if (hasPrivatePlayback) "Stream managed by secure playback record" else "Stream URL (HTTP or HTTPS)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(existing?.optString("streamUrl").orEmpty().ifBlank { existing?.optString("url").orEmpty() })
+            isEnabled = !hasPrivatePlayback
+        }
+        val posterInput = EditText(this).apply {
+            hint = "Poster URL (optional)"
+            setText(existing?.optString("posterUrl") ?: "")
+        }
+        val descriptionInput = EditText(this).apply {
+            hint = "Description (optional)"
+            minLines = 2
+            setText(existing?.optString("description") ?: "")
+        }
+        val categorySpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@OnlineCatalogActivity, android.R.layout.simple_spinner_dropdown_item, labels)
+            setSelection(ids.indexOf(edit?.first).coerceAtLeast(0))
+        }
+        val note = TextView(this).apply {
+            text = if (hasPrivatePlayback) {
+                "This item uses a secure playbackConfigId. Its playback record will be preserved; edit title and artwork here without changing its stream."
+            } else {
+                "Existing catalog fields not shown here will be preserved."
+            }
+            textSize = 12f
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22, 8, 22, 0)
+            addView(note)
+            addView(categorySpinner)
+            addView(titleInput)
+            addView(streamInput)
+            addView(posterInput)
+            addView(descriptionInput)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(if (edit == null) "Add catalog item" else "Edit catalog item")
+            .setView(form)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val title = titleInput.text.toString().trim()
+                val stream = streamInput.text.toString().trim()
+                if (title.isBlank()) {
+                    toast("Title is required")
+                    return@setPositiveButton
+                }
+                if (!hasPrivatePlayback && (stream.isBlank() ||
+                        !(stream.startsWith("https://", true) || stream.startsWith("http://", true)))) {
+                    toast("A valid HTTP(S) stream URL is required for this item")
+                    return@setPositiveButton
+                }
+                val newCategoryId = ids.getOrNull(categorySpinner.selectedItemPosition)
+                    ?: run { toast("Select a category"); return@setPositiveButton }
+                val target = findCategory(newCategoryId)
+                    ?: run { toast("Selected category is unavailable"); return@setPositiveButton }
+
+                val item = existing ?: JSONObject().put("id", "admin-" + UUID.randomUUID().toString().replace("-", ""))
+                item.put("title", title)
+                item.put("posterUrl", posterInput.text.toString().trim())
+                item.put("description", descriptionInput.text.toString().trim())
+                if (!hasPrivatePlayback) {
+                    item.put("url", stream)
+                    item.put("streamUrl", stream)
+                }
+                if (edit == null) {
+                    target.put("items", (target.optJSONArray("items") ?: JSONArray()).put(item))
+                } else if (edit.first != newCategoryId) {
+                    val oldGroup = findCategory(edit.first)
+                    val oldItems = oldGroup?.optJSONArray("items") ?: JSONArray()
+                    val kept = JSONArray()
+                    for (i in 0 until oldItems.length()) {
+                        val candidate = oldItems.optJSONObject(i) ?: continue
+                        if (candidate.optString("id") != item.optString("id")) kept.put(candidate)
+                    }
+                    oldGroup?.put("items", kept)
+                    target.put("items", (target.optJSONArray("items") ?: JSONArray()).put(item))
+                }
+                renderCatalog()
+            }
+            .show()
+    }
+
+    private fun publish() {
+        AlertDialog.Builder(this)
+            .setMessage("Publish these changes to your existing Cloudflare Online Catalog?")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Publish") { _, _ ->
+                Thread {
+                    try {
+                        val result = api(endpoint, adminKey, "PUT", catalog)
+                        runOnUiThread {
+                            toast("Published " + result.optString("commit").take(12))
+                            loadCatalog()
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { error(e) }
+                    }
+                }.start()
+            }
+            .show()
+    }
+
+    private fun api(url: String, secret: String, method: String, body: JSONObject? = null): JSONObject {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.requestMethod = method
+        connection.connectTimeout = 15000
+        connection.readTimeout = 25000
+        connection.setRequestProperty("Authorization", "Bearer $secret")
+        connection.setRequestProperty("Accept", "application/json")
+        if (body != null) {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        }
+        val code = connection.responseCode
+        val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
+            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        connection.disconnect()
+        if (code !in 200..299) throw Exception("Admin API HTTP $code: " + raw.take(400))
+        return if (raw.isBlank()) JSONObject() else JSONObject(raw)
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun error(exception: Exception) {
+        AlertDialog.Builder(this)
+            .setTitle("Online Catalog error")
+            .setMessage(exception.message ?: "Unknown error")
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private class SimpleTextWatcher(private val changed: (String) -> Unit) : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            changed(s?.toString().orEmpty())
+        }
+        override fun afterTextChanged(s: android.text.Editable?) = Unit
+    }
 }
