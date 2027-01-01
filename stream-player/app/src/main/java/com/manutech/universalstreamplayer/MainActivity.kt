@@ -1855,6 +1855,10 @@ class MainActivity : AppCompatActivity() {
                             if (packageObject.optString("url").isBlank() && packageObject.optString("streamUrl").isNotBlank()) {
                                 packageObject.put("url", packageObject.optString("streamUrl"))
                             }
+                            // Store only the clean manifest URL; the DRM suffix is moved into
+                            // the encrypted playback package fields below.
+                            packageObject.put("url", parsedInput.manifestUrl)
+                            packageObject.remove("streamUrl")
                             val mergedHeaders = packageObject.optJSONObject("headers") ?: JSONObject()
                             parsedInput.headers.forEach { (header, value) -> mergedHeaders.put(header, value) }
                             headersObject.keys().forEach { header -> mergedHeaders.put(header, headersObject.optString(header)) }
