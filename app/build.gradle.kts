@@ -85,6 +85,14 @@ android {
     }
 
     signingConfigs {
+        if (System.getenv("NOVA_KEYSTORE_FILE") != null) {
+            create("novaStable") {
+                storeFile = file(System.getenv("NOVA_KEYSTORE_FILE"))
+                storePassword = System.getenv("NOVA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("NOVA_KEY_ALIAS")
+                keyPassword = System.getenv("NOVA_KEY_PASSWORD")
+            }
+        }
         // We just use SIGNING_KEY_ALIAS here since it won't change
         // so won't kill the configuration cache.
         if (System.getenv("SIGNING_KEY_ALIAS") != null) {
@@ -166,6 +174,11 @@ android {
     productFlavors {
         create("stable") {
             dimension = "state"
+            if (signingConfigs.names.contains("novaStable")) {
+                signingConfig = signingConfigs.getByName("novaStable")
+            } else {
+                throw GradleException("NOVA Stable Signing Key is not configured")
+            }
         }
         create("prerelease") {
             dimension = "state"
