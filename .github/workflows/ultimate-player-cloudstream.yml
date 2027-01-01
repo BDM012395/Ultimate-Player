@@ -113,6 +113,17 @@ jobs:
           strings = Path("app/src/main/res/values/strings.xml")
           if strings.exists():
               strings.write_text(strings.read_text().replace(">CloudStream<", ">Ultimate Player<"))
+
+          # Upstream Kotlin classes remain in com.lagradost.cloudstream3.
+          # Relative manifest class names must not resolve against the branded namespace.
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          manifest_text = manifest.read_text()
+          manifest_text = re.sub(
+              r'android:name="\.([A-Za-z0-9_.$]+)"',
+              r'android:name="com.lagradost.cloudstream3.\1"',
+              manifest_text
+          )
+          manifest.write_text(manifest_text)
           PY
           grep -F 'namespace = "com.manutech.universalstreamplayer"' app/build.gradle.kts
           if grep -R -nE 'com[.]lagradost[.]cloudstream3[.](R|BuildConfig)' app/src/main app/src/test app/src/androidTest 2>/dev/null; then
@@ -175,6 +186,25 @@ jobs:
           KEY_FP="$(awk '/SHA256:/{print $2; exit}' /tmp/nova-certs.txt | tr -d ':' | tr '[:lower:]' '[:upper:]')"
           test -n "$APK_FP" && test "$APK_FP" = "$KEY_FP"
           "$AAPT" dump badging "$APK" | grep -F "package: name='com.manutech.universalplayer.clone' versionCode='84' versionName='0.9.43'"
+
+      - name: Smoke test APK launch on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            set -euo pipefail
+            APK="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+            adb install "$APK"
+            adb shell monkey -p com.manutech.universalplayer.clone 1
+            sleep 15
+            adb shell pidof com.manutech.universalplayer.clone
+            if adb logcat -d -t 4000 | grep -q 'FATAL EXCEPTION'; then
+              adb logcat -d -t 4000 | grep -A 40 'FATAL EXCEPTION'
+              exit 1
+            fi
 
       - name: Upload namespace-migrated CloudStream APK
         uses: actions/upload-artifact@v4
