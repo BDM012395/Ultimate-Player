@@ -184,12 +184,13 @@ object ExtensionRuntime {
                         // code ignores interruption. Clean up only after load() has
                         // returned, so late registrations cannot survive the timeout.
                         runCatching {
-                            extension.plugin.javaClass.superclass
-                                ?.getMethod("beforeUnload")
-                                ?.invoke(extension.plugin)
+                            Class.forName(BASE_PLUGIN, true, context.classLoader)
+                                .getMethod("beforeUnload")
+                                .invoke(extension.plugin)
                         }.onFailure {
                             android.util.Log.w("ExtensionRuntime", "Late provider cleanup hook failed for " + file.name, it)
                         }
+                        loaded.remove(extension.internalName, extension)
                         runCatching {
                             removeRegisteredProviders(context.applicationContext, file.canonicalPath)
                         }.onFailure {
