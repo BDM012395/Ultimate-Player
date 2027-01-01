@@ -83,6 +83,7 @@ jobs:
                   updated = updated.replace(f"import {old}.BuildConfig", f"import {new}.BuildConfig")
                   updated = updated.replace(f"{old}.R.", f"{new}.R.")
                   updated = updated.replace(f"{old}.BuildConfig", f"{new}.BuildConfig")
+                  updated = updated.replace(f"{old}.databinding", f"{new}.databinding")
                   lines = updated.splitlines()
                   has_r = any(re.search(r"(?<![\w.])R\.", line) for line in lines)
                   has_build_config = any(re.search(r"(?<![\w.])BuildConfig\b", line) for line in lines)
