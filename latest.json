@@ -1,7 +1,7 @@
 {
-  "version": "0.9.38",
-  "versionCode": 79,
+  "version": "0.9.39",
+  "versionCode": 80,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.38/Ultimate-Player.apk",
-  "releaseNotes": "Ultimate Player v0.9.38: Adds visible provider homepage error diagnostics and COPY ERROR DETAILS action. Preserves app identity and NOVA signing identity."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.39/Ultimate-Player.apk",
+  "releaseNotes": "Ultimate Player v0.9.39: Fixes provider registry loading synchronization so installed providers remain available when Home Feed starts. Preserves app identity and NOVA signing identity."
 }

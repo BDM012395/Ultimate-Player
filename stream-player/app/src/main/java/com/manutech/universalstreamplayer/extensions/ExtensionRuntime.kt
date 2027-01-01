@@ -73,6 +73,9 @@ object ExtensionRuntime {
     )
 
     private val loaded = ConcurrentHashMap<String, LoadedExtension>()
+    // Multiple Activity lifecycle paths can request installed-provider loading at once.
+    // Serialize registry mutation and provider lookup so APIHolder is never read mid-rebuild.
+    private val registryLock = Any()
     private data class CachedLoad(val savedAtMs: Long, val response: Any)
     private val loadResponseCache = ConcurrentHashMap<String, CachedLoad>()
     private const val LOAD_CACHE_TTL_MS = 10 * 60 * 1000L
@@ -80,7 +83,7 @@ object ExtensionRuntime {
     private const val BASE_PLUGIN = "com.lagradost.cloudstream3.plugins.BasePlugin"
     private const val API_HOLDER = "com.lagradost.cloudstream3.APIHolder"
 
-    fun load(context: Context, packageFile: File, expectedSha256: String): LoadedExtension {
+    fun load(context: Context, packageFile: File, expectedSha256: String): LoadedExtension = synchronized(registryLock) {
         // Initialize the Android-specific CloudStream API context before extension
         // code runs; the JVM target intentionally has a no-op context bridge.
         com.lagradost.api.setContext(context.applicationContext)
@@ -165,7 +168,7 @@ object ExtensionRuntime {
         return loadedExtension
     }
 
-    fun loadInstalled(context: Context): List<LoadedExtension> {
+    fun loadInstalled(context: Context): List<LoadedExtension> = synchronized(registryLock) {
         val directory = File(context.filesDir, "extensions")
         if (!directory.isDirectory) return emptyList()
 
@@ -727,7 +730,7 @@ object ExtensionRuntime {
         holderClass.getMethod("initAll").invoke(holder)
     }
 
-    private fun providers(): List<Any> {
+    private fun providers(): List<Any> = synchronized(registryLock) {
         val holderClass = Class.forName(API_HOLDER)
         val holder = holderClass.getField("INSTANCE").get(null)
         val value = holderClass.getMethod("getAllProviders").invoke(holder) as? Iterable<*>
