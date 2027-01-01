@@ -18,7 +18,9 @@ jobs:
       - name: Install actionlint
         run: |
           set -euo pipefail
-          curl -sSfL https://github.com/rhysd/actionlint/releases/latest/download/actionlint_linux_amd64.tar.gz | tar -xz actionlint
-          sudo install actionlint /usr/local/bin/actionlint
+          sudo apt-get update
+          sudo apt-get install -y golang-go
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/rhysd/actionlint/cmd/actionlint@latest
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Lint build workflow
         run: actionlint -color .github/workflows/next-gen-build.yml
