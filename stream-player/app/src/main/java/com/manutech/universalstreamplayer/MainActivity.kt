@@ -1983,173 +1983,138 @@ class MainActivity : AppCompatActivity() {
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 20, 28, 8) }
         panel.addView(TextView(this).apply { text = "ULTIMATE PLAYER"; textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(android.graphics.Color.WHITE) })
         panel.addView(TextView(this).apply { text = "Installed Version: $installedVersion (Build $installedCode)"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 10, 0, 8) })
-        val latestStatus = TextView(this).apply { text = "Latest Available Version: Tap Check for Updates"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 4, 0, 12) }
+        val latestStatus = TextView(this).apply { text = "Latest Available Version: Checking…"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 4, 0, 12) }
         panel.addView(latestStatus)
-        val downloadButton = Button(this).apply {
-            text = "DOWNLOAD UPDATE"
-            visibility = View.GONE
-        }
+        val downloadProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE; isIndeterminate = false }
+        panel.addView(downloadProgress, LinearLayout.LayoutParams(-1, dp(8)).apply { bottomMargin = dp(10) })
+        val downloadButton = Button(this).apply { text = "DOWNLOAD UPDATE"; visibility = View.GONE }
         panel.addView(downloadButton)
-        val checkButton = Button(this).apply {
-            text = "CHECK FOR UPDATES"
-            setOnClickListener { checkForAppUpdates(installedCode, installedVersion, latestStatus, this, downloadButton) }
-        }
+        val checkButton = Button(this).apply { text = "CHECK FOR UPDATES"; setOnClickListener { checkForAppUpdates(installedCode, installedVersion, latestStatus, this, downloadButton, downloadProgress) } }
         panel.addView(checkButton)
-
         panel.addView(Button(this).apply {
             text = "SHARE APP"
             setOnClickListener {
                 val downloadLink = "https://github.com/BDM012395/Ultimate-Player/releases/latest/download/Ultimate-Player.apk"
-                val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Ultimate Player")
-                    putExtra(android.content.Intent.EXTRA_TEXT, "Download Ultimate Player:\n$downloadLink")
-                }
+                val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_SUBJECT, "Ultimate Player"); putExtra(android.content.Intent.EXTRA_TEXT, "Download Ultimate Player:\n$downloadLink") }
                 startActivity(android.content.Intent.createChooser(sendIntent, "Share Ultimate Player"))
             }
         })
         val aboutDialog = AlertDialog.Builder(this).setTitle("About").setView(panel).setPositiveButton("CLOSE", null).create()
-        aboutDialog.setOnShowListener {
-            // Check automatically when About opens; the manual button remains available.
-            checkForAppUpdates(installedCode, installedVersion, latestStatus, checkButton, downloadButton)
-        }
+        aboutDialog.setOnShowListener { checkForAppUpdates(installedCode, installedVersion, latestStatus, checkButton, downloadButton, downloadProgress) }
         aboutDialog.show()
     }
 
-    private fun checkForAppUpdates(
-        installedCode: Long,
-        installedVersion: String,
-        statusView: TextView,
-        checkButton: Button,
-        downloadButton: Button
-    ) {
-        checkButton.isEnabled = false
-        checkButton.text = "CHECKING..."
-        downloadButton.visibility = View.GONE
-        statusView.text = "Checking the official update server..."
-        Thread {
-            var connection: java.net.HttpURLConnection? = null
+    private fun fetchOfficialUpdateManifest(): JSONObject {
+        val endpoints = listOf(
+            "https://raw.githubusercontent.com/BDM012395/Ultimate-Player/main/latest.json?cache=" + System.currentTimeMillis(),
+            "https://api.github.com/repos/BDM012395/Ultimate-Player/contents/latest.json?ref=main"
+        )
+        val failures = mutableListOf<String>()
+        endpoints.forEachIndexed { index, endpoint ->
+            var connection: HttpURLConnection? = null
             try {
-                // Use GitHub Contents API instead of raw CDN, which served stale latest.json.
-                val endpoint = "https://api.github.com/repos/BDM012395/Ultimate-Player/contents/latest.json?ref=main&nocache=" + System.currentTimeMillis()
-                connection = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    instanceFollowRedirects = true
-                    useCaches = false
-                    connectTimeout = 15000
-                    readTimeout = 20000
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"; instanceFollowRedirects = true; useCaches = false
+                    connectTimeout = 8000; readTimeout = 12000
                     setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
-                    setRequestProperty("Pragma", "no-cache")
-                    setRequestProperty("User-Agent", "UltimatePlayer-UpdateChecker")
+                    setRequestProperty("Pragma", "no-cache"); setRequestProperty("User-Agent", "UltimatePlayer-Updater")
+                    if (index == 1) { setRequestProperty("Accept", "application/vnd.github+json"); setRequestProperty("X-GitHub-Api-Version", "2022-11-28") }
                 }
-                val responseCode = connection.responseCode
-                if (responseCode !in 200..299) {
-                    throw java.io.IOException("Update server HTTP $responseCode")
-                }
-                val apiBody = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val apiResponse = JSONObject(apiBody)
-                val encodedManifest = apiResponse.optString("content", "").replace("\\n", "").trim()
-                if (encodedManifest.isBlank()) {
-                    throw IllegalStateException("GitHub update manifest content is empty.")
-                }
-                val body = String(android.util.Base64.decode(encodedManifest, android.util.Base64.DEFAULT), Charsets.UTF_8)
-                val manifest = JSONObject(body)
+                if (connection.responseCode !in 200..299) throw java.io.IOException("HTTP " + connection.responseCode)
+                val responseBody = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val body = if (index == 1) {
+                    val encoded = JSONObject(responseBody).optString("content", "").trim()
+                    if (encoded.isBlank()) throw IllegalStateException("GitHub manifest content is empty")
+                    String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT), Charsets.UTF_8)
+                } else responseBody
+                return JSONObject(body)
+            } catch (error: Throwable) { failures.add(error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName) }
+            finally { connection?.disconnect() }
+        }
+        throw java.io.IOException("Official update server unavailable: " + failures.joinToString(" | "))
+    }
+
+    private fun checkForAppUpdates(installedCode: Long, installedVersion: String, statusView: TextView, checkButton: Button, downloadButton: Button, progressBar: ProgressBar) {
+        checkButton.isEnabled = false; checkButton.text = "CHECKING…"; downloadButton.visibility = View.GONE; progressBar.visibility = View.GONE
+        statusView.text = "Official update server से संपर्क हो रहा है…"
+        Thread({
+            try {
+                val manifest = fetchOfficialUpdateManifest()
                 val latestVersion = manifest.optString("version", "").trim()
                 val targetPackage = manifest.optString("packageName", "").trim()
                 val latestCode = manifest.optLong("versionCode", 0L)
                 val apkUrl = manifest.optString("apkUrl", "").trim()
                 val notes = manifest.optString("releaseNotes", "").trim()
-                if (latestVersion.isBlank() || latestCode <= 0L || targetPackage != packageName || !apkUrl.startsWith("https://") || !apkUrl.startsWith("https://github.com/BDM012395/Ultimate-Player/releases/download/")) {
-                    throw IllegalStateException("The official update manifest is invalid or belongs to a different app.")
-                }
+                if (latestVersion.isBlank() || latestCode <= 0L || targetPackage != packageName || !apkUrl.startsWith("https://github.com/BDM012395/Ultimate-Player/releases/download/")) throw IllegalStateException("Official update manifest is invalid or belongs to another app.")
                 runOnUiThread {
-                    checkButton.isEnabled = true
-                    checkButton.text = "CHECK AGAIN"
+                    checkButton.isEnabled = true; checkButton.text = "CHECK AGAIN"
                     statusView.text = "Installed: v$installedVersion (build $installedCode)\nServer: v$latestVersion (build $latestCode)"
                     if (latestCode > installedCode) {
-                        statusView.append("\nNEW UPDATE AVAILABLE\n$notes")
-                        downloadButton.visibility = View.VISIBLE
-                        downloadButton.text = "DOWNLOAD v$latestVersion"
-                        downloadButton.setOnClickListener {
-                            downloadAndInstallUpdate(apkUrl, downloadButton, statusView)
-                        }
-                    } else {
-                        statusView.append("\nYou are up to date.")
-                        Toast.makeText(this, "You already have the latest version.", Toast.LENGTH_SHORT).show()
-                    }
+                        statusView.append("\nNEW UPDATE AVAILABLE\n$notes"); downloadButton.visibility = View.VISIBLE
+                        downloadButton.text = "DOWNLOAD v$latestVersion"; downloadButton.isEnabled = true
+                        downloadButton.setOnClickListener { downloadAndInstallUpdate(apkUrl, latestVersion, latestCode, downloadButton, statusView, progressBar) }
+                    } else statusView.append("\nआपके पास latest version है।")
                 }
-            } catch (e: Exception) {
-                val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                runOnUiThread {
-                    checkButton.isEnabled = true
-                    checkButton.text = "TRY AGAIN"
-                    statusView.text = "Update check failed: $detail\nInstalled: v$installedVersion (build $installedCode)"
-                    Toast.makeText(this, "Update check failed: $detail", Toast.LENGTH_LONG).show()
-                }
-            } finally {
-                connection?.disconnect()
+            } catch (error: Throwable) {
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                runOnUiThread { checkButton.isEnabled = true; checkButton.text = "TRY AGAIN"; statusView.text = "Update check failed: $detail\nInstalled: v$installedVersion (build $installedCode)" }
             }
-        }.start()
+        }, "ultimate-update-check").apply { isDaemon = true }.start()
     }
 
-    private fun downloadAndInstallUpdate(apkUrl: String, button: Button, statusView: TextView) {
-        button.isEnabled = false
-        button.text = "DOWNLOADING..."
-        statusView.append("\\nDownloading update inside Ultimate Player...")
-        Thread {
+    private fun downloadAndInstallUpdate(apkUrl: String, expectedVersion: String, expectedCode: Long, button: Button, statusView: TextView, progressBar: ProgressBar) {
+        button.isEnabled = false; button.text = "DOWNLOADING…"; progressBar.visibility = View.VISIBLE; progressBar.isIndeterminate = true; progressBar.progress = 0
+        statusView.text = "Update download शुरू हो रहा है…"
+        Thread({
             var connection: HttpURLConnection? = null
+            val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
+            val partialFile = java.io.File(updatesDir, "Ultimate-Player-update.apk.part")
+            val apkFile = java.io.File(updatesDir, "Ultimate-Player-update.apk")
             try {
-                val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
-                val apkFile = java.io.File(updatesDir, "Ultimate-Player-update.apk")
-                connection = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    instanceFollowRedirects = true
-                    connectTimeout = 20000
-                    readTimeout = 60000
-                    useCaches = false
-                    setRequestProperty("User-Agent", "UltimatePlayer-Updater")
-                }
-                val response = connection.responseCode
-                if (response !in 200..299) throw java.io.IOException("APK download HTTP $response")
-                val length = connection.contentLengthLong
-                if (length > 0L && length > 250L * 1024L * 1024L) throw java.io.IOException("APK file is unexpectedly large.")
-                connection.inputStream.use { input ->
-                    java.io.FileOutputStream(apkFile).use { output -> input.copyTo(output) }
-                }
-                if (!apkFile.isFile || apkFile.length() < 1024L) throw java.io.IOException("Downloaded APK is incomplete.")
-                runOnUiThread {
-                    try {
-                        val apkUri = androidx.core.content.FileProvider.getUriForFile(
-                            this, "$packageName.fileprovider", apkFile
-                        )
-                        val installIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                            setDataAndType(apkUri, "application/vnd.android.package-archive")
-                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        button.isEnabled = true
-                        button.text = "INSTALL UPDATE"
-                        statusView.append("\\nDownload complete. Opening Android installer...")
-                        startActivity(installIntent)
-                    } catch (e: Exception) {
-                        button.isEnabled = true
-                        button.text = "RETRY DOWNLOAD"
-                        statusView.append("\\nCould not start installer: ${e.message.orEmpty()}")
+                partialFile.delete()
+                connection = (URL(apkUrl).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; instanceFollowRedirects = true; connectTimeout = 15000; readTimeout = 45000; useCaches = false; setRequestProperty("User-Agent", "UltimatePlayer-Updater") }
+                if (connection.responseCode !in 200..299) throw java.io.IOException("APK download HTTP " + connection.responseCode)
+                val totalBytes = connection.contentLengthLong
+                if (totalBytes > 250L * 1024L * 1024L) throw java.io.IOException("APK file is unexpectedly large.")
+                var downloaded = 0L; var lastPercent = -1
+                connection.inputStream.use { input -> java.io.FileOutputStream(partialFile).use { output ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        val count = input.read(buffer); if (count < 0) break
+                        output.write(buffer, 0, count); downloaded += count
+                        if (totalBytes > 0L) {
+                            val percent = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                            if (percent != lastPercent) { lastPercent = percent; runOnUiThread { progressBar.isIndeterminate = false; progressBar.progress = percent; statusView.text = "Downloading update… " + percent + "% (" + downloaded / 1024L + " KB / " + totalBytes / 1024L + " KB)" } }
+                        } else if (downloaded % (512L * 1024L) < buffer.size) runOnUiThread { statusView.text = "Downloading update… " + downloaded / 1024L + " KB" }
                     }
-                }
-            } catch (e: Exception) {
-                val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                runOnUiThread {
-                    button.isEnabled = true
-                    button.text = "RETRY DOWNLOAD"
-                    statusView.append("\\nUpdate download failed: $detail")
-                    Toast.makeText(this, "Update download failed: $detail", Toast.LENGTH_LONG).show()
-                }
-            } finally {
-                connection?.disconnect()
+                    output.fd.sync()
+                } }
+                if (!partialFile.isFile || partialFile.length() < 1024L) throw java.io.IOException("Downloaded APK is incomplete.")
+                if (totalBytes > 0L && partialFile.length() != totalBytes) throw java.io.IOException("Downloaded APK size mismatch.")
+                val archiveInfo = packageManager.getPackageArchiveInfo(partialFile.absolutePath, 0) ?: throw java.io.IOException("Downloaded file is not a valid Android APK.")
+                val archiveCode = if (Build.VERSION.SDK_INT >= 28) archiveInfo.longVersionCode else archiveInfo.versionCode.toLong()
+                if (archiveInfo.packageName != packageName || archiveCode != expectedCode || archiveInfo.versionName != expectedVersion) throw java.io.IOException("Downloaded APK identity/version does not match the update manifest.")
+                if (apkFile.exists()) apkFile.delete()
+                if (!partialFile.renameTo(apkFile)) throw java.io.IOException("Could not finalize downloaded APK.")
+                runOnUiThread { progressBar.isIndeterminate = false; progressBar.progress = 100; button.isEnabled = true; button.text = "INSTALL UPDATE"; button.setOnClickListener { installDownloadedUpdate(apkFile, statusView, button) }; statusView.text = "Download complete (100%). APK verified: v$expectedVersion (build $expectedCode). Tap INSTALL UPDATE." }
+            } catch (error: Throwable) {
+                partialFile.delete(); val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                runOnUiThread { progressBar.isIndeterminate = false; progressBar.progress = 0; button.isEnabled = true; button.text = "RETRY DOWNLOAD"; button.setOnClickListener { downloadAndInstallUpdate(apkUrl, expectedVersion, expectedCode, button, statusView, progressBar) }; statusView.text = "Update download failed: $detail" }
+            } finally { connection?.disconnect() }
+        }, "ultimate-update-download").apply { isDaemon = true }.start()
+    }
+
+    private fun installDownloadedUpdate(apkFile: java.io.File, statusView: TextView, button: Button) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                statusView.text = "Android में इस ऐप के लिए Install unknown apps अनुमति चालू करें, फिर INSTALL UPDATE दबाएँ।"
+                button.text = "INSTALL UPDATE"
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))); return
             }
-        }.start()
+            val apkUri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val installIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply { setDataAndType(apkUri, "application/vnd.android.package-archive"); addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            startActivity(installIntent); statusView.text = "Android installer खुल गया है। वहाँ UPDATE चुनें।"
+        } catch (error: Throwable) { statusView.text = "Installer start नहीं हुआ: " + (error.message ?: error.javaClass.simpleName); button.isEnabled = true; button.text = "INSTALL UPDATE" }
     }
 
     private fun openLatestDownloadPage() {
@@ -3655,6 +3620,29 @@ class MainActivity : AppCompatActivity() {
                     } catch (error: Throwable) {
                         providerTask?.cancel(true)
                         android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
+                        if (!append && !providerHasCategoryItems.get()) {
+                            val discovered = linkedMapOf<String, ExtensionRuntime.ProviderSearchResult>()
+                            listOf("a", "e", "i", "o", "s", "m", "t", "r", "n", "c").forEach { query ->
+                                runCatching { runSuspendBlocking { ExtensionRuntime.search(provider, query) } }
+                                    .getOrDefault(emptyList()).forEach { item ->
+                                        if (item.url.isNotBlank()) discovered.putIfAbsent(item.url, item)
+                                    }
+                            }
+                            runOnUiThread {
+                                if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                                if (discovered.isNotEmpty()) {
+                                    cardCount.addAndGet(discovered.size)
+                                    feed.addView(TextView(this).apply { text = "$provider · Provider catalog"; setTextColor(0xFFD6A84B.toInt()); textSize = 15f; setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(dp(12), dp(12), dp(12), dp(8)) })
+                                    discovered.values.forEach { item ->
+                                        feed.addView(TextView(this).apply {
+                                            text = item.title + (item.mediaType?.takeIf { it.isNotBlank() }?.let { " · " + it } ?: "")
+                                            textSize = 14f; setTextColor(0xFFFFFFFF.toInt()); setPadding(dp(14), dp(13), dp(14), dp(13)); setBackgroundColor(0xFF30333D.toInt()); isClickable = true; isFocusable = true
+                                            setOnClickListener { showHomeItemDetails(item) }
+                                        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                                    }
+                                } else feed.addView(TextView(this).apply { text = "$provider: Homepage failed and Search API returned no content."; setTextColor(0xFFFFB6B6.toInt()); setPadding(dp(12), dp(12), dp(12), dp(12)) })
+                            }
+                        }
                     } finally {
                         if (providerPageCompleted) {
                             synchronized(providerNextPage) {
