@@ -2681,8 +2681,8 @@ class MainActivity : AppCompatActivity() {
                         category.setSelection(categories.indexOf(info.category).coerceAtLeast(0))
                         titleInput.tag = info.image
                         previewStatus.text = buildString {
-                            append("पहचाना गया: ${info.title}")
-                            if (info.description.isNotBlank()) append("\n${info.description}")
+                            append("पहचाना गया: \${info.title}")
+                            if (info.description.isNotBlank()) append("\n\${info.description}")
                             append(if (info.image.isNotBlank()) "\nपोस्टर/इमेज मिली।" else "\nइमेज नहीं मिली; डिफॉल्ट इमेज रहेगी।")
                         }
                         detectButton.isEnabled = true
@@ -3490,7 +3490,7 @@ class MainActivity : AppCompatActivity() {
                     feedHasNext = providers.any { providerHasNext[it] == true }
                     feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
                     if (cardCount.get() == 0 && !append) {
-                        val diagnostic = providers.mapNotNull { name -> providerErrors[name]?.let { "$name: $it" } }.joinToString("\n")
+                        val diagnostic = providers.mapNotNull { name -> providerErrors[name]?.let { "${name}: ${it}" } }.joinToString("\n")
                         feed.addView(TextView(this).apply {
                             text = "चुने गए Provider से अभी कंटेंट उपलब्ध नहीं है। Internet या provider availability जाँचें।" + if (diagnostic.isBlank()) "" else "\n" + diagnostic
                             setTextColor(0xFFFFB6B6.toInt())
@@ -3640,6 +3640,25 @@ class MainActivity : AppCompatActivity() {
                         providerPageCompleted = true
 
                     } catch (error: Throwable) {
+                        providerErrors[provider] = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                        providerTask?.cancel(true)
+                        android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
+                    } finally {
+                        // Match the Providers browser: categories first; when this
+                        // provider has no usable categories, show its direct content
+                        // using the provider Search API. Do this independently per
+                        // provider so another provider's categories cannot suppress it.
+                        if (!append && !providerHasCategoryItems.get()) {
+                            val discovered = linkedMapOf<String, ExtensionRuntime.ProviderSearchResult>()
+                            val failures = mutableListOf<String>()
+                            val discoveryQueries = listOf("a", "e", "i", "o", "s", "m", "t", "r", "n", "c")
+                            discoveryQueries.forEach { query ->
+                                try {
+                                    runSuspendBlocking { ExtensionRuntime.search(provider, query) }
+                                        .forEach { item ->
+                                            if (item.url.isNotBlank()) discovered.putIfAbsent(item.url, item)
+                                        }
+                                } catch (error: Throwable) {
                                     failures.add(query)
                                     android.util.Log.w("UltimateHomeFallback", "Search fallback failed for " + provider + " query " + query, error)
                                 }
@@ -3686,26 +3705,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                    } catch (error: Throwable) {
-                        providerErrors[provider] = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
-                        providerTask?.cancel(true)
-                        android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
-                    } finally {
-                        // Match the Providers browser: categories first; when this
-                        // provider has no usable categories, show its direct content
-                        // using the provider Search API. Do this independently per
-                        // provider so another provider's categories cannot suppress it.
-                        if (!append && !providerHasCategoryItems.get()) {
-                            val discovered = linkedMapOf<String, ExtensionRuntime.ProviderSearchResult>()
-                            val failures = mutableListOf<String>()
-                            val discoveryQueries = listOf("a", "e", "i", "o", "s", "m", "t", "r", "n", "c")
-                            discoveryQueries.forEach { query ->
-                                try {
-                                    runSuspendBlocking { ExtensionRuntime.search(provider, query) }
-                                        .forEach { item ->
-                                            if (item.url.isNotBlank()) discovered.putIfAbsent(item.url, item)
-                                        }
-                                    if (providerPageCompleted) {
+                        if (providerPageCompleted) {
                             synchronized(providerNextPage) {
                                 providerHasNext[provider] = providerHasMore.get()
                                 if (providerHasMore.get()) providerNextPage[provider] = requestedPage + 1
