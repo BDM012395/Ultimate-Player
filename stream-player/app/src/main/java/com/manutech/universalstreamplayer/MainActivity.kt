@@ -146,7 +146,7 @@ class MainActivity : AppCompatActivity() {
     // Independent pools prevent a slow homepage provider from starving title search.
     // Keep the UI search coordinator separate from provider calls. Provider calls fan out
     // concurrently and must never queue behind the coordinator that waits for their results.
-    private val homeSearchExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "home-search-coordinator").apply { isDaemon = true } }
+    private val homeSearchExecutor = Executors.newFixedThreadPool(4) { task -> Thread(task, "home-search-coordinator").apply { isDaemon = true } }
     private val homeProviderSearchExecutor = Executors.newFixedThreadPool(8) { task -> Thread(task, "home-provider-search").apply { isDaemon = true } }
     private val homeFeedExecutor = Executors.newFixedThreadPool(5) { task -> Thread(task, "home-provider-feed").apply { isDaemon = true } }
     private val homeProviderExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "home-provider-discovery").apply { isDaemon = true } }
