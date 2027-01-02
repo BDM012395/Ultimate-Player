@@ -3480,6 +3480,7 @@ class MainActivity : AppCompatActivity() {
             val remaining = java.util.concurrent.atomic.AtomicInteger(pageRequests.size)
             val cardCount = java.util.concurrent.atomic.AtomicInteger(0)
             val anySuccess = java.util.concurrent.atomic.AtomicBoolean(false)
+            val providerErrors = java.util.concurrent.ConcurrentHashMap<String, String>()
 
             fun finishProvider() {
                 if (remaining.decrementAndGet() != 0) return
@@ -3489,8 +3490,9 @@ class MainActivity : AppCompatActivity() {
                     feedHasNext = providers.any { providerHasNext[it] == true }
                     feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
                     if (cardCount.get() == 0 && !append) {
+                        val diagnostic = providers.mapNotNull { name -> providerErrors[name]?.let { "$name: $it" } }.joinToString("\n")
                         feed.addView(TextView(this).apply {
-                            text = "चुने गए Provider से अभी कंटेंट उपलब्ध नहीं है। Internet या provider availability जाँचें।"
+                            text = "चुने गए Provider से अभी कंटेंट उपलब्ध नहीं है। Internet या provider availability जाँचें।" + if (diagnostic.isBlank()) "" else "\n" + diagnostic
                             setTextColor(0xFFFFB6B6.toInt())
                             setPadding(dp(12), dp(16), dp(12), dp(16))
                         })
@@ -3637,21 +3639,7 @@ class MainActivity : AppCompatActivity() {
                         task.get(ExtensionRuntime.homepageTimeoutMs(provider) + 5_000L, TimeUnit.MILLISECONDS)
                         providerPageCompleted = true
 
-                        // Match the Providers browser: categories first; when this
-                        // provider has no usable categories, show its direct content
-                        // using the provider Search API. Do this independently per
-                        // provider so another provider's categories cannot suppress it.
-                        if (!append && !providerHasCategoryItems.get()) {
-                            val discovered = linkedMapOf<String, ExtensionRuntime.ProviderSearchResult>()
-                            val failures = mutableListOf<String>()
-                            val discoveryQueries = listOf("a", "e", "i", "o", "s", "m", "t", "r", "n", "c")
-                            discoveryQueries.forEach { query ->
-                                try {
-                                    runSuspendBlocking { ExtensionRuntime.search(provider, query) }
-                                        .forEach { item ->
-                                            if (item.url.isNotBlank()) discovered.putIfAbsent(item.url, item)
-                                        }
-                                } catch (error: Throwable) {
+                    } catch (error: Throwable) {
                                     failures.add(query)
                                     android.util.Log.w("UltimateHomeFallback", "Search fallback failed for " + provider + " query " + query, error)
                                 }
@@ -3699,10 +3687,25 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     } catch (error: Throwable) {
+                        providerErrors[provider] = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
                         providerTask?.cancel(true)
                         android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
                     } finally {
-                        if (providerPageCompleted) {
+                        // Match the Providers browser: categories first; when this
+                        // provider has no usable categories, show its direct content
+                        // using the provider Search API. Do this independently per
+                        // provider so another provider's categories cannot suppress it.
+                        if (!append && !providerHasCategoryItems.get()) {
+                            val discovered = linkedMapOf<String, ExtensionRuntime.ProviderSearchResult>()
+                            val failures = mutableListOf<String>()
+                            val discoveryQueries = listOf("a", "e", "i", "o", "s", "m", "t", "r", "n", "c")
+                            discoveryQueries.forEach { query ->
+                                try {
+                                    runSuspendBlocking { ExtensionRuntime.search(provider, query) }
+                                        .forEach { item ->
+                                            if (item.url.isNotBlank()) discovered.putIfAbsent(item.url, item)
+                                        }
+                                    if (providerPageCompleted) {
                             synchronized(providerNextPage) {
                                 providerHasNext[provider] = providerHasMore.get()
                                 if (providerHasMore.get()) providerNextPage[provider] = requestedPage + 1
