@@ -605,6 +605,43 @@ class MainActivity : AppCompatActivity() {
     private var activeBrowseTab: String = "Home"
     private var mediaBrowserScreen: View? = null
 
+    private fun activeDivineTheme(): DivineTheme {
+        val prefs = getSharedPreferences("ultimate_player_theme", MODE_PRIVATE)
+        val id = prefs.getString("active_theme", "radha_krishna") ?: "radha_krishna"
+        return divineThemes.firstOrNull { it.id == id } ?: divineThemes.first()
+    }
+
+    /**
+     * Apply the selected palette to dynamically-built catalog/browser screens.
+     * ImageViews (posters/artwork) and Media3 PlayerView surfaces are deliberately
+     * excluded so provider artwork and video rendering remain unchanged.
+     */
+    private fun styleDivineScreenTree(view: View, theme: DivineTheme) {
+        when (view) {
+            is androidx.media3.ui.PlayerView, is ImageView -> return
+            is EditText -> {
+                view.setTextColor(theme.text)
+                view.setHintTextColor((theme.text and 0x00FFFFFF) or 0x66000000)
+                view.backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accent)
+            }
+            is Button -> {
+                view.setTextColor(theme.accent)
+                view.backgroundTintList = android.content.res.ColorStateList.valueOf(theme.surface)
+            }
+            is TextView -> view.setTextColor(theme.text)
+            is ViewGroup -> {
+                // Only recolour plain colour backgrounds; preserve custom shapes,
+                // gradients, selectors, and drawable artwork.
+                if (view.background is android.graphics.drawable.ColorDrawable) {
+                    view.setBackgroundColor(theme.background)
+                }
+                for (i in 0 until view.childCount) {
+                    styleDivineScreenTree(view.getChildAt(i), theme)
+                }
+            }
+        }
+    }
+
     private fun showMediaBrowserScreen(content: View) {
         closeMediaBrowserScreen()
         rootScroll.visibility = View.GONE
@@ -616,6 +653,7 @@ class MainActivity : AppCompatActivity() {
         ).apply { bottomMargin = navHeight }
         val insertAt = rootFrame.indexOfChild(bottomNavigation).let { if (it < 0) rootFrame.childCount else it }
         rootFrame.addView(content, insertAt, params)
+        styleDivineScreenTree(content, activeDivineTheme())
         mediaBrowserScreen = content
         content.visibility = View.VISIBLE
     }
@@ -638,9 +676,11 @@ class MainActivity : AppCompatActivity() {
             "Series" to R.id.nav_series
         )
         navIds.forEach { (name, id) ->
-            findViewById<Button>(id)?.setTextColor(
-                if (name == tab) 0xFFB4A7FF.toInt() else 0xFFF3F1FC.toInt()
-            )
+            val theme = activeDivineTheme()
+            findViewById<Button>(id)?.apply {
+                setTextColor(if (name == tab) theme.accent else theme.text)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(theme.surface)
+            }
         }
         rootScroll.animate().cancel()
         rootScroll.translationX = 0f
