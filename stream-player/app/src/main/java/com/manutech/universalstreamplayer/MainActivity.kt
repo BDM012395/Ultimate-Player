@@ -3866,8 +3866,8 @@ class MainActivity : AppCompatActivity() {
             }
             providerSpinner.setSelection(choices.indexOfFirst { it.name == selectedProvider }.coerceAtLeast(0), false)
             homeProviderPrefs.edit().putString("selected_provider", selectedProvider).apply()
-            applyHomeMode()
-            if (selectedProvider != "None" && homeProviderNames.isNotEmpty()) loadHomeFeed(false)
+            // applyHomeMode owns the initial feed request; do not start a second
+            // identical provider request after restoring the saved selection.
         }
 
         // Castle TV is the preferred first-run homepage provider; None remains an explicit manual choice.
@@ -3880,16 +3880,16 @@ class MainActivity : AppCompatActivity() {
                 providerNextPage.clear()
                 providerHasNext.clear()
                 feedHasNext = true
-                applyHomeMode()
-                // Provider selection is a browse action: immediately show that provider's
-                // homepage categories without requiring a search query or button press.
-                // Search remains optional and starts only when the user enters a query.
+                // Provider selection is a browse action: clear the previous provider's
+                // feed, then let applyHomeMode start exactly one request.
                 homeSearchGeneration++
                 pending?.let { handler.removeCallbacks(it) }
                 searchBox.text?.clear()
                 results.removeAllViews()
                 results.visibility = View.GONE
-                if (selectedProvider != "None") loadHomeFeed(false)
+                feed.removeAllViews()
+                feedLoading = false
+                applyHomeMode()
             }
         }
 
