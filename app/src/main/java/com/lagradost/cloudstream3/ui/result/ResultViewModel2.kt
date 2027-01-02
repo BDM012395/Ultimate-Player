@@ -1208,6 +1208,12 @@ class ResultViewModel2 : ViewModel() {
         }
     }
 
+    fun extractLinksForCatalog(result: ResultEpisode, callback: (List<ExtractorLink>) -> Unit) {
+        loadLinks(result, isVisible = true) { links ->
+            callback(links.links)
+        }
+    }
+
     private var currentLoadLinkJob: Job? = null
     private fun acquireSingleLink(
         result: ResultEpisode,
