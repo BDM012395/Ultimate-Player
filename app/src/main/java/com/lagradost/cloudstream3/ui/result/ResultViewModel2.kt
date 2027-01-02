@@ -1214,6 +1214,13 @@ class ResultViewModel2 : ViewModel() {
         }
     }
 
+    /** Snapshot of the complete loaded episode set for catalog export. */
+    fun getCatalogEpisodes(): List<ResultEpisode> =
+        currentEpisodes.values.flatten().distinctBy { it.id }
+
+    /** Full provider response backing the currently displayed result page. */
+    fun getCatalogLoadResponse(): LoadResponse? = currentResponse
+
     private var currentLoadLinkJob: Job? = null
     private fun acquireSingleLink(
         result: ResultEpisode,
