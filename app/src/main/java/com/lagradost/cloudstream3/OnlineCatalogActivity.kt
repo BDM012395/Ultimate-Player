@@ -19,6 +19,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+// Catalog form edits are persisted in the selected category before publishing.
 class OnlineCatalogActivity : Activity() {
     private val defaultEndpoint = "https://universal-player-catalog-admin.veersingh-dhaked93.workers.dev/v1/admin/catalog"
     private val prefs by lazy { getSharedPreferences("catalog_admin_settings", MODE_PRIVATE) }
