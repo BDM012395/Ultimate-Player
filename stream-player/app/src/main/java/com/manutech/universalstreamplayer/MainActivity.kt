@@ -175,6 +175,7 @@ class MainActivity : AppCompatActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 73014)
         }
         setContentView(R.layout.activity_main)
+        applyDivineTheme()
         rootFrame = findViewById(R.id.root_frame)
         rootContent = findViewById(R.id.root_content)
         showBrandSplash()
@@ -761,6 +762,7 @@ class MainActivity : AppCompatActivity() {
             item("⇥   Admin Logout", "Remove saved admin access from this device") { confirmAdminLogout() }
         }
         item("⇧   Check for Updates", "Check the latest version and download the official update") { showAboutScreen() }
+        item("✦   Themes", "Choose your app appearance") { showThemeChooser() }
         // Keep the drawer usable on shorter screens: all menu entries, including
         // update access, remain reachable through vertical scrolling.
         val drawerScroll = ScrollView(this).apply {
@@ -778,6 +780,115 @@ class MainActivity : AppCompatActivity() {
         drawer.show()
         drawer.window?.setBackgroundDrawableResource(android.R.color.transparent)
         drawer.window?.setLayout(dp(320), android.view.WindowManager.LayoutParams.MATCH_PARENT)
+    }
+
+    private fun applyDivineTheme() {
+        // Theme state is local to this installation; the locked v0.9.55 baseline is untouched.
+        val prefs = getSharedPreferences("ultimate_player_theme", MODE_PRIVATE)
+        val themeId = prefs.getString("active_theme", "radha_krishna") ?: "radha_krishna"
+        if (themeId != "radha_krishna") return
+
+        window.statusBarColor = 0xFF101B30.toInt()
+        window.navigationBarColor = 0xFF101B30.toInt()
+        window.decorView.systemUiVisibility = 0
+        findViewById<View>(R.id.root_frame)?.setBackgroundColor(0xFF101B30.toInt())
+        findViewById<View>(R.id.root_scroll)?.setBackgroundColor(0xFF101B30.toInt())
+        findViewById<View>(R.id.root_content)?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        findViewById<View>(R.id.bottom_navigation)?.setBackgroundColor(0xFF14233D.toInt())
+        listOf(R.id.nav_home, R.id.nav_live_tv, R.id.nav_movies, R.id.nav_series).forEach { id ->
+            findViewById<Button>(id)?.let { button ->
+                button.setTextColor(if (id == R.id.nav_home) 0xFFE4C27A.toInt() else 0xFFF4F0E7.toInt())
+            }
+        }
+    }
+
+    private fun showThemeChooser() {
+        val prefs = getSharedPreferences("ultimate_player_theme", MODE_PRIVATE)
+        val active = prefs.getString("active_theme", "radha_krishna") ?: "radha_krishna"
+        val dialog = Dialog(this)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(22), dp(20), dp(18))
+            setBackground(android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF111D32.toInt())
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), 0xFF9D7B43.toInt())
+            })
+        }
+        panel.addView(TextView(this).apply {
+            text = "DIVINE THEMES"
+            textSize = 19f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+            setTextColor(0xFFE4C27A.toInt())
+        })
+        panel.addView(TextView(this).apply {
+            text = "Choose a devotional look for Ultimate Player"
+            textSize = 12f
+            setTextColor(0xFFB8C1D0.toInt())
+            setPadding(0, dp(5), 0, dp(16))
+        })
+        val themeCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF1B2C49.toInt())
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(2), 0xFFD5AF65.toInt())
+            }
+        }
+        val preview = ImageView(this).apply {
+            setImageResource(R.drawable.rk_background)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Radha Krishna divine couple theme"
+        }
+        themeCard.addView(preview, LinearLayout.LayoutParams(dp(92), dp(76)))
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        details.addView(TextView(this).apply {
+            text = "राधा-कृष्ण युगल"
+            textSize = 16f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFFFFF8E9.toInt())
+        })
+        details.addView(TextView(this).apply {
+            text = if (active == "radha_krishna") "Currently applied • Royal Blue & Gold" else "Royal Blue & Gold"
+            textSize = 11f
+            setTextColor(0xFFD5AF65.toInt())
+            setPadding(0, dp(5), 0, 0)
+        })
+        themeCard.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+        themeCard.isClickable = true
+        themeCard.isFocusable = true
+        themeCard.setOnClickListener {
+            prefs.edit().putString("active_theme", "radha_krishna").apply()
+            applyDivineTheme()
+            Toast.makeText(this, "राधा-कृष्ण थीम लागू हो गई", Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        }
+        panel.addView(themeCard)
+        panel.addView(TextView(this).apply {
+            text = "More divine themes will be added in a later offline theme pack."
+            textSize = 11f
+            setTextColor(0xFF929FB2.toInt())
+            setPadding(dp(2), dp(14), dp(2), dp(2))
+        })
+        val close = Button(this).apply {
+            text = "CLOSE"
+            isAllCaps = true
+            setTextColor(0xFFE4C27A.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF263A5A.toInt())
+            setOnClickListener { dialog.dismiss() }
+        }
+        panel.addView(close, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(12) })
+        dialog.setContentView(panel)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels - dp(36)).coerceAtMost(dp(420)), -2)
     }
 
     private fun showUnifiedCatalogManager() {
