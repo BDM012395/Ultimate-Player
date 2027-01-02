@@ -3558,7 +3558,7 @@ class MainActivity : AppCompatActivity() {
                         // category reflection and provider callbacks. A provider that ignores
                         // coroutine cancellation must not keep the Home feed spinner forever.
                         providerTask = java.util.concurrent.FutureTask<Unit> {
-                            ExtensionRuntime.getMainPage(provider, requestedPage).forEach { section ->
+                            kotlinx.coroutines.runBlocking { ExtensionRuntime.getMainPage(provider, requestedPage) }.forEach { section ->
                             anySuccess.set(true)
                             providerCardCount.addAndGet(section.items.size)
                             if (section.hasNext) providerHasMore.set(true)
