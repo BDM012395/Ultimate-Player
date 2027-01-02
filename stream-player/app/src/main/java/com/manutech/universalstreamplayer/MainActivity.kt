@@ -2114,65 +2114,99 @@ class MainActivity : AppCompatActivity() {
         progressBar: android.widget.ProgressBar
     ) {
         button.isEnabled = false
-        button.text = "DOWNLOADING 0%"
+        button.text = "STARTING DOWNLOAD..."
         progressBar.progress = 0
         progressBar.visibility = View.VISIBLE
-        statusView.append("\nDownloading update inside Ultimate Player...")
+        statusView.text = "Starting Android system download..."
+
         Thread {
-            var connection: HttpURLConnection? = null
+            var downloadId = -1L
             try {
-                val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
-                val apkFile = java.io.File(updatesDir, "Ultimate-Player-update.apk")
-                if (apkFile.exists()) apkFile.delete()
-                connection = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    instanceFollowRedirects = true
-                    connectTimeout = 20000
-                    readTimeout = 60000
-                    useCaches = false
-                    setRequestProperty("Cache-Control", "no-cache")
-                    setRequestProperty("User-Agent", "UltimatePlayer-Updater")
+                val manager = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+                val request = android.app.DownloadManager.Request(Uri.parse(apkUrl)).apply {
+                    setTitle("Ultimate Player v0.9.53")
+                    setDescription("Downloading app update")
+                    setMimeType("application/vnd.android.package-archive")
+                    setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    setAllowedOverMetered(true)
+                    setAllowedOverRoaming(false)
+                    setDestinationInExternalFilesDir(
+                        this@MainActivity,
+                        android.os.Environment.DIRECTORY_DOWNLOADS,
+                        "Ultimate-Player-v0.9.53.apk"
+                    )
                 }
-                val response = connection.responseCode
-                if (response !in 200..299) throw java.io.IOException("APK download HTTP $response")
-                val length = connection.contentLengthLong
-                if (length > 0L && length > 250L * 1024L * 1024L) throw java.io.IOException("APK file is unexpectedly large.")
-                var downloaded = 0L
+                downloadId = manager.enqueue(request)
+                val startedAt = android.os.SystemClock.elapsedRealtime()
                 var lastUiUpdate = 0L
-                connection.inputStream.use { input ->
-                    java.io.FileOutputStream(apkFile).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                            downloaded += count
-                            val now = android.os.SystemClock.elapsedRealtime()
-                            if (now - lastUiUpdate >= 200L || (length > 0L && downloaded >= length)) {
-                                lastUiUpdate = now
-                                val percent = if (length > 0L) ((downloaded * 100L) / length).toInt().coerceIn(0, 100) else -1
-                                runOnUiThread {
-                                    if (percent >= 0) {
-                                        progressBar.progress = percent
-                                        button.text = "DOWNLOADING $percent%"
-                                        statusView.text = "Downloading update: $percent%\n${downloaded / 1024} KB of ${length / 1024} KB"
-                                    } else {
-                                        button.text = "DOWNLOADING"
-                                        statusView.text = "Downloading update: ${downloaded / (1024 * 1024)} MB"
-                                    }
+                var finished = false
+
+                while (!finished) {
+                    if (android.os.SystemClock.elapsedRealtime() - startedAt > 15L * 60L * 1000L) {
+                        manager.remove(downloadId)
+                        throw java.io.IOException("Download timed out after 15 minutes. Please retry.")
+                    }
+                    val query = android.app.DownloadManager.Query().setFilterById(downloadId)
+                    manager.query(query)?.use { cursor ->
+                        if (!cursor.moveToFirst()) throw java.io.IOException("System download record was not found.")
+                        val status = cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
+                        val downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                        val total = cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                        val reason = cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_REASON))
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now - lastUiUpdate >= 500L || status == android.app.DownloadManager.STATUS_SUCCESSFUL || status == android.app.DownloadManager.STATUS_FAILED) {
+                            lastUiUpdate = now
+                            val percent = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else -1
+                            runOnUiThread {
+                                if (percent >= 0) {
+                                    progressBar.progress = percent
+                                    button.text = "DOWNLOADING $percent%"
+                                    statusView.text = "System download: $percent%\n${downloaded / (1024 * 1024)} MB of ${total / (1024 * 1024)} MB"
+                                } else {
+                                    button.text = "DOWNLOADING"
+                                    statusView.text = "System download: ${downloaded / (1024 * 1024)} MB received"
                                 }
                             }
                         }
-                        output.fd.sync()
+                        when (status) {
+                            android.app.DownloadManager.STATUS_SUCCESSFUL -> finished = true
+                            android.app.DownloadManager.STATUS_FAILED -> {
+                                val reasonText = when (reason) {
+                                    android.app.DownloadManager.ERROR_CANNOT_RESUME -> "Cannot resume download"
+                                    android.app.DownloadManager.ERROR_DEVICE_NOT_FOUND -> "Download storage unavailable"
+                                    android.app.DownloadManager.ERROR_FILE_ERROR -> "Download file error"
+                                    android.app.DownloadManager.ERROR_HTTP_DATA_ERROR -> "HTTP data error"
+                                    android.app.DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Not enough storage space"
+                                    android.app.DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "Too many server redirects"
+                                    android.app.DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "Unsupported HTTP response"
+                                    android.app.DownloadManager.ERROR_UNKNOWN -> "Unknown system download error"
+                                    else -> "Download failed (code $reason)"
+                                }
+                                throw java.io.IOException(reasonText)
+                            }
+                        }
+                    } ?: throw java.io.IOException("Android Download Manager is unavailable.")
+                    if (!finished) Thread.sleep(500L)
+                }
+
+                val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
+                val apkFile = java.io.File(updatesDir, "Ultimate-Player-update.apk")
+                if (apkFile.exists()) apkFile.delete()
+                manager.openDownloadedFile(downloadId).use { descriptor ->
+                    java.io.FileInputStream(descriptor.fileDescriptor).use { input ->
+                        java.io.FileOutputStream(apkFile).use { output ->
+                            input.copyTo(output)
+                            output.fd.sync()
+                        }
                     }
                 }
                 if (!apkFile.isFile || apkFile.length() < 1024L) throw java.io.IOException("Downloaded APK is incomplete.")
-                if (length > 0L && apkFile.length() != length) throw java.io.IOException("Download size mismatch; please retry.")
                 val validZip = java.io.FileInputStream(apkFile).use { input ->
                     val header = ByteArray(4)
                     input.read(header) == 4 && header[0] == 0x50.toByte() && header[1] == 0x4b.toByte()
                 }
                 if (!validZip) throw java.io.IOException("Downloaded file is not a valid APK archive.")
+
                 runOnUiThread {
                     try {
                         progressBar.progress = 100
@@ -2194,6 +2228,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (e: Exception) {
+                if (downloadId >= 0L) {
+                    runCatching { (getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager).remove(downloadId) }
+                }
                 val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
                 runOnUiThread {
                     button.isEnabled = true
@@ -2201,8 +2238,6 @@ class MainActivity : AppCompatActivity() {
                     statusView.append("\nUpdate download failed: $detail")
                     Toast.makeText(this, "Update download failed: $detail", Toast.LENGTH_LONG).show()
                 }
-            } finally {
-                connection?.disconnect()
             }
         }.start()
     }
