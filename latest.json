@@ -1,7 +1,7 @@
 {
-  "version": "0.9.51",
-  "versionCode": 91,
+  "version": "0.9.52",
+  "versionCode": 92,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.51/Ultimate-Player.apk",
-  "releaseNotes": "Ultimate Player v0.9.51: Restores the v0.9.36 app baseline and adds the in-app APK update checker with download progress and APK validation."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.52/Ultimate-Player.apk",
+  "releaseNotes": "Ultimate Player v0.9.52: Improves startup responsiveness by moving cached catalog parsing off the UI thread and deferring optional provider loading until after the first Home frame. All features are retained."
 }
