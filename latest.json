@@ -1,7 +1,7 @@
 {
-  "version": "0.9.53",
-  "versionCode": 93,
+  "version": "0.9.54",
+  "versionCode": 94,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.53/Ultimate-Player.apk",
-  "releaseNotes": "Ultimate Player v0.9.53: Uses Android Download Manager for app updates, with system-managed transfer notifications and progress, then verifies the downloaded APK before handing installation to Android System Installer. All existing features are retained."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.54/Ultimate-Player.apk",
+  "releaseNotes": "Ultimate Player v0.9.54: Improves Home provider feed loading by reusing the existing Provider Browse homepage loading path and adding best-effort search discovery when the provider homepage has no items. Existing Provider Browse behavior and app identity are retained."
 }
