@@ -3294,6 +3294,7 @@ class MainActivity : AppCompatActivity() {
         var selectedProvider = homeProviderPrefs.getString("selected_provider", "Castle TV") ?: "Castle TV"
         // Search remains available independently; provider choice controls homepage loading.
         var feedLoading = false
+        var keywordFallbackStarted = false
         var feedGeneration = 0
         var feedHasNext = true
         // Pagination cursors are provider-specific: one provider reaching its final page
@@ -3396,6 +3397,7 @@ class MainActivity : AppCompatActivity() {
             if (!append) {
                 feedGeneration++
                 feedLoading = false
+                keywordFallbackStarted = false
                 feed.removeAllViews()
                 feedSeen.clear()
                 categoryItems.clear()
@@ -3432,7 +3434,6 @@ class MainActivity : AppCompatActivity() {
             val remaining = java.util.concurrent.atomic.AtomicInteger(pageRequests.size)
             val cardCount = java.util.concurrent.atomic.AtomicInteger(0)
             val anySuccess = java.util.concurrent.atomic.AtomicBoolean(false)
-            val providerDiagnostics = java.util.concurrent.ConcurrentHashMap<String, String>()
 
             fun finishProvider() {
                 if (remaining.decrementAndGet() != 0) return
@@ -3442,37 +3443,11 @@ class MainActivity : AppCompatActivity() {
                     feedHasNext = providers.any { providerHasNext[it] == true }
                     feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
                     if (cardCount.get() == 0 && !append) {
-                        val diagnostic = providerDiagnostics.entries.joinToString("\n\n") { entry ->
-                            "Provider: " + entry.key + "\n" + entry.value
-                        }
-                        val errorPanel = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
+                        feed.addView(TextView(this).apply {
+                            text = "चुने गए Provider से अभी कंटेंट उपलब्ध नहीं है। Internet या provider availability जाँचें।"
+                            setTextColor(0xFFFFB6B6.toInt())
                             setPadding(dp(12), dp(16), dp(12), dp(16))
-                            addView(TextView(this@MainActivity).apply {
-                                text = if (diagnostic.isNotBlank()) "Provider Home Feed लोड नहीं हो पाया। Error details नीचे हैं।"
-                                       else if (anySuccess.get()) "चुने हुए Providers ने Homepage Content नहीं दिया।"
-                                       else "Provider Home Feed लोड नहीं हो पाया। Provider और Internet connection जाँचें।"
-                                setTextColor(0xFFC9C6D6.toInt())
-                            })
-                            if (diagnostic.isNotBlank()) {
-                                addView(TextView(this@MainActivity).apply {
-                                    text = diagnostic.take(6000)
-                                    setTextColor(0xFFFFB4AB.toInt())
-                                    textSize = 12f
-                                    setPadding(0, dp(10), 0, dp(10))
-                                })
-                                addView(Button(this@MainActivity).apply {
-                                    text = "COPY ERROR DETAILS"
-                                    isAllCaps = false
-                                    setOnClickListener {
-                                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(ClipData.newPlainText("Ultimate Player provider diagnostics", diagnostic))
-                                        Toast.makeText(this@MainActivity, "Error details copied. इन्हें chat में paste कर दें।", Toast.LENGTH_LONG).show()
-                                    }
-                                })
-                            }
-                        }
-                        feed.addView(errorPanel)
+                        })
                     } else if (!feedHasNext) {
                         feed.addView(TextView(this).apply {
                             text = "अभी के लिए इतना ही कंटेंट उपलब्ध है।"
@@ -3485,6 +3460,10 @@ class MainActivity : AppCompatActivity() {
 
             pageRequests.forEach { (provider, requestedPage) ->
                 val providerHasMore = java.util.concurrent.atomic.AtomicBoolean(false)
+                // Track category content per provider, not globally. A provider with no
+                // homepage categories must use the same keyword-discovery fallback as
+                // the Providers browser, even when another provider has categories.
+                val providerHasCategoryItems = java.util.concurrent.atomic.AtomicBoolean(false)
                 var providerPageCompleted = false
                 var providerTask: java.util.concurrent.FutureTask<Boolean>? = null
                 homeFeedExecutor.execute {
@@ -3495,6 +3474,7 @@ class MainActivity : AppCompatActivity() {
                         providerTask = java.util.concurrent.FutureTask<Boolean> {
                             ExtensionRuntime.getMainPageProgressive(provider, requestedPage) { section ->
                             anySuccess.set(true)
+                            if (section.items.isNotEmpty()) providerHasCategoryItems.set(true)
                             if (section.hasNext) providerHasMore.set(true)
                             runOnUiThread {
                                 if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
@@ -3610,13 +3590,71 @@ class MainActivity : AppCompatActivity() {
                         Thread(task, "home-feed-provider-" + provider).apply { isDaemon = true }.start()
                         task.get(ExtensionRuntime.homepageTimeoutMs(provider) + 5_000L, TimeUnit.MILLISECONDS)
                         providerPageCompleted = true
+
+                        // Match the Providers browser: categories first; when this
+                        // provider has no usable categories, show its direct content
+                        // using the provider Search API. Do this independently per
+                        // provider so another provider's categories cannot suppress it.
+                        if (!append && !providerHasCategoryItems.get()) {
+                            val discovered = linkedMapOf<String, ExtensionRuntime.ProviderSearchResult>()
+                            val failures = mutableListOf<String>()
+                            val discoveryQueries = listOf("a", "e", "i", "o", "s", "m", "t", "r", "n", "c")
+                            discoveryQueries.forEach { query ->
+                                try {
+                                    runSuspendBlocking { ExtensionRuntime.search(provider, query) }
+                                        .forEach { item ->
+                                            if (item.url.isNotBlank()) discovered.putIfAbsent(item.url, item)
+                                        }
+                                } catch (error: Throwable) {
+                                    failures.add(query)
+                                    android.util.Log.w("UltimateHomeFallback", "Search fallback failed for " + provider + " query " + query, error)
+                                }
+                            }
+                            runOnUiThread {
+                                if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                                if (discovered.isNotEmpty()) {
+                                    cardCount.addAndGet(discovered.size)
+                                    feed.addView(TextView(this).apply {
+                                        text = if (selectedProvider == "All Providers") "$provider · Provider catalog" else "Provider catalog"
+                                        setTextColor(0xFFD6A84B.toInt())
+                                        textSize = 15f
+                                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                        setPadding(dp(12), dp(12), dp(12), dp(8))
+                                    })
+                                    discovered.values.forEach { item ->
+                                        val card = TextView(this).apply {
+                                            text = item.title + (item.mediaType?.takeIf { it.isNotBlank() }?.let { " · " + it } ?: "")
+                                            textSize = 14f
+                                            setTextColor(0xFFFFFFFF.toInt())
+                                            setPadding(dp(14), dp(13), dp(14), dp(13))
+                                            setBackgroundColor(0xFF30333D.toInt())
+                                            isClickable = true
+                                            isFocusable = true
+                                            setOnClickListener { showHomeItemDetails(item) }
+                                        }
+                                        feed.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                                            bottomMargin = dp(6)
+                                        })
+                                    }
+                                    if (failures.isNotEmpty()) {
+                                        feed.addView(TextView(this).apply {
+                                            text = "$provider: ${failures.size} search requests failed; visible results are still available."
+                                            setTextColor(0xFFB8C0CC.toInt())
+                                            setPadding(dp(12), dp(10), dp(12), dp(12))
+                                        })
+                                    }
+                                } else {
+                                    feed.addView(TextView(this).apply {
+                                        text = "$provider: category और direct content दोनों उपलब्ध नहीं हैं।"
+                                        setTextColor(0xFFFFB6B6.toInt())
+                                        setPadding(dp(12), dp(12), dp(12), dp(12))
+                                    })
+                                }
+                            }
+                        }
                     } catch (error: Throwable) {
                         providerTask?.cancel(true)
-                        val detail = java.io.StringWriter().also { writer ->
-                            error.printStackTrace(java.io.PrintWriter(writer))
-                        }.toString()
-                        providerDiagnostics[provider] = detail
-                        android.util.Log.e("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
+                        android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
                     } finally {
                         if (providerPageCompleted) {
                             synchronized(providerNextPage) {
