@@ -8,6 +8,7 @@ name: Ultimate Player Next Gen Build
       - .github/workflows/next-gen-build.yml
       - app/src/main/java/com/lagradost/cloudstream3/OnlineCatalogActivity.kt
       - app/src/main/java/com/lagradost/cloudstream3/ui/result/ResultFragmentPhone.kt
+      - app/src/main/java/com/lagradost/cloudstream3/ui/result/ResultViewModel2.kt
       - app/src/main/res/layout/fragment_result.xml
       - app/src/main/java/com/lagradost/cloudstream3/ui/home/HomeParentItemAdapter.kt
       - app/src/main/java/com/lagradost/cloudstream3/ui/home/HomeParentItemAdapterPreview.kt
@@ -37,7 +38,7 @@ jobs:
           UPSTREAM_SHA="f2ffe6a21b62d1e79ae0db31db7fe5cfa4eef57c"
           git clone --no-checkout https://github.com/recloudstream/cloudstream.git /tmp/cloudstream
           git -C /tmp/cloudstream checkout --detach "$UPSTREAM_SHA"
-          rsync -a --delete --exclude='.git' --exclude='.github/workflows/ultimate-player-cloudstream.yml' --exclude='.github/workflows/next-gen-build.yml' --exclude='app/src/main/java/com/lagradost/cloudstream3/OnlineCatalogActivity.kt' --exclude='app/src/main/java/com/lagradost/cloudstream3/ui/result/ResultFragmentPhone.kt' --exclude='app/src/main/res/layout/fragment_result.xml' --exclude='app/src/main/java/com/lagradost/cloudstream3/ui/home/HomeParentItemAdapter.kt' --exclude='app/src/main/java/com/lagradost/cloudstream3/ui/home/HomeParentItemAdapterPreview.kt' /tmp/cloudstream/ ./
+          rsync -a --delete --exclude='.git' --exclude='.github/workflows/ultimate-player-cloudstream.yml' --exclude='.github/workflows/next-gen-build.yml' --exclude='app/src/main/java/com/lagradost/cloudstream3/OnlineCatalogActivity.kt' --exclude='app/src/main/java/com/lagradost/cloudstream3/ui/result/ResultFragmentPhone.kt' --exclude='app/src/main/java/com/lagradost/cloudstream3/ui/result/ResultViewModel2.kt' --exclude='app/src/main/res/layout/fragment_result.xml' --exclude='app/src/main/java/com/lagradost/cloudstream3/ui/home/HomeParentItemAdapter.kt' --exclude='app/src/main/java/com/lagradost/cloudstream3/ui/home/HomeParentItemAdapterPreview.kt' /tmp/cloudstream/ ./
           printf '%s\n' "$UPSTREAM_SHA" > CLOUDSTREAM_UPSTREAM_COMMIT
           sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*37/compileSdk = 36/g; s/compileSdkVersion\(?[[:space:]]*37\)?/compileSdkVersion(36)/g' gradle/libs.versions.toml app/build.gradle.kts
           python3 - <<'PY'
