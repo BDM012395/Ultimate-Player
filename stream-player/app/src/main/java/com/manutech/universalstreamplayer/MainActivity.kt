@@ -4829,6 +4829,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadCachedMediaCatalogInBackground(onLoaded: (() -> Unit)? = null) {
         Thread({
             val loaded = mutableListOf<RemoteMediaEntry>()
+            var validCatalog = false
             try {
                 val raw = mediaCatalogPrefs.getString("cached_catalog", null)
                 if (!raw.isNullOrBlank()) {
@@ -4848,6 +4849,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                             if (valid && cachedCategoryIds.containsAll(listOf("movies", "videos", "series"))) {
+                                validCatalog = true
                                 for (i in 0 until categories.length()) {
                                     val group = categories.optJSONObject(i) ?: continue
                                     if (!group.optBoolean("enabled", true)) continue
@@ -4891,7 +4893,7 @@ class MainActivity : AppCompatActivity() {
                 android.util.Log.w("UltimateMediaCatalog", "Could not load cached catalog", error)
             }
             runOnUiThread {
-                if (!isFinishing && !isDestroyed && loaded.isNotEmpty()) {
+                if (!isFinishing && !isDestroyed && validCatalog) {
                     remoteMediaEntries.clear()
                     remoteMediaEntries.addAll(loaded)
                 }
