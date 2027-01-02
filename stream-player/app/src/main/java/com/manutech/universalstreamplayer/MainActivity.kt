@@ -222,10 +222,15 @@ class MainActivity : AppCompatActivity() {
         installManualActionBar()
         manualActionBar?.visibility = View.GONE
         applySavedPlayerLanguageDefaults()
-        Thread {
-            runCatching { com.manutech.universalstreamplayer.extensions.ExtensionRuntime.loadInstalled(this@MainActivity) }
-                .onFailure { android.util.Log.e("UltimateExtensions", "Installed provider loading failed", it) }
-        }.start()
+        // Let the first Home frame render before loading optional third-party providers.
+        rootScroll.postDelayed({
+            if (!isFinishing && !isDestroyed) {
+                Thread({
+                    runCatching { com.manutech.universalstreamplayer.extensions.ExtensionRuntime.loadInstalled(this@MainActivity) }
+                        .onFailure { android.util.Log.e("UltimateExtensions", "Installed provider loading failed", it) }
+                }, "ultimate-provider-startup").apply { isDaemon = true }.start()
+            }
+        }, 450L)
         pv.controllerShowTimeoutMs = 2500
         pv.setControllerHideOnTouch(true)
         pv.setControllerAutoShow(false)
@@ -305,8 +310,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         loadLocalLibrary()
-        loadCachedMediaCatalog()
-        refreshRemoteMediaCatalog()
+        // Parse the last-known-good online catalog off the UI thread, then refresh it remotely.
+        // This keeps a large cached catalog from delaying the first interactive Home frame.
+        loadCachedMediaCatalogInBackground {
+            if (!isFinishing && !isDestroyed) refreshRemoteMediaCatalog()
+        }
         // Stream health is checked centrally against online source playlists, never against phone library entries.
         // Stop any older periodic refresh previously scheduled by an installed version.
         androidx.work.WorkManager.getInstance(applicationContext).apply {
@@ -4816,6 +4824,82 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } catch (_: Exception) { }
+    }
+
+    private fun loadCachedMediaCatalogInBackground(onLoaded: (() -> Unit)? = null) {
+        Thread({
+            val loaded = mutableListOf<RemoteMediaEntry>()
+            var validCatalog = false
+            try {
+                val raw = mediaCatalogPrefs.getString("cached_catalog", null)
+                if (!raw.isNullOrBlank()) {
+                    val root = JSONObject(raw)
+                    if (root.optInt("schemaVersion", -1) == 1) {
+                        val categories = root.optJSONArray("categories")
+                        if (categories != null) {
+                            val cachedCategoryIds = mutableSetOf<String>()
+                            var valid = true
+                            for (index in 0 until categories.length()) {
+                                val group = categories.optJSONObject(index)
+                                if (group == null) { valid = false; break }
+                                val id = group.optString("id").trim().lowercase()
+                                if (id in listOf("movies", "videos", "series")) {
+                                    if (group.optJSONArray("items") == null) { valid = false; break }
+                                    cachedCategoryIds.add(id)
+                                }
+                            }
+                            if (valid && cachedCategoryIds.containsAll(listOf("movies", "videos", "series"))) {
+                                validCatalog = true
+                                for (i in 0 until categories.length()) {
+                                    val group = categories.optJSONObject(i) ?: continue
+                                    if (!group.optBoolean("enabled", true)) continue
+                                    val id = group.optString("id").trim().lowercase()
+                                    val category = when (id) {
+                                        "movies" -> "Movies"
+                                        "videos" -> "Live TV & Sports"
+                                        "series" -> "Series"
+                                        else -> continue
+                                    }
+                                    val items = group.optJSONArray("items") ?: JSONArray()
+                                    for (j in 0 until items.length()) {
+                                        val item = items.optJSONObject(j) ?: continue
+                                        if (!item.optBoolean("enabled", true)) continue
+                                        val stream = item.optString("streamUrl").trim()
+                                            .ifBlank { item.optString("url").trim() }
+                                            .ifBlank { item.optString("uri").trim() }
+                                        val playbackConfigId = item.optString("playbackConfigId").trim()
+                                        val parsed = Uri.parse(stream)
+                                        if (item.optString("title").isBlank() ||
+                                            (playbackConfigId.isBlank() && (parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()))) continue
+                                        loaded.add(RemoteMediaEntry(
+                                            item.optString("id", id + "-" + j), item.optString("title"), category, stream,
+                                            item.optString("posterUrl").ifBlank { item.optString("imageUrl") }.ifBlank { item.optString("thumbnailUrl") },
+                                            item.optString("year"), item.optString("rating"), item.optString("description"),
+                                            item.optString("season"), item.optString("episode"), item.optString("episodeTitle"),
+                                            item.optString("genre"), item.optString("director"), item.optString("cast"), item.optString("language"),
+                                            mediaPlaybackValue(item, stream), item.optBoolean("playlist", false), playbackConfigId,
+                                            posterHeaders = jsonObjectStringMap(item.optJSONObject("posterHeaders")),
+                                            seriesName = item.optString("seriesName").trim(),
+                                            seasonName = item.optString("seasonName").trim(),
+                                            providerSections = jsonStringList(item.optJSONArray("providerSections"))
+                                        ))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                android.util.Log.w("UltimateMediaCatalog", "Could not load cached catalog", error)
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && validCatalog) {
+                    remoteMediaEntries.clear()
+                    remoteMediaEntries.addAll(loaded)
+                }
+                onLoaded?.invoke()
+            }
+        }, "ultimate-catalog-cache").apply { isDaemon = true }.start()
     }
 
     private fun showMediaCategories() {
