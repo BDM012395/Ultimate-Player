@@ -144,7 +144,10 @@ class MainActivity : AppCompatActivity() {
     ) { task -> Thread(task, "iptv-logo-loader").apply { isDaemon = true } }
     private val libraryPrefs by lazy { getSharedPreferences("nova_local_library", MODE_PRIVATE) }
     // Independent pools prevent a slow homepage provider from starving title search.
-    private val homeSearchExecutor = Executors.newFixedThreadPool(4) { task -> Thread(task, "home-provider-search").apply { isDaemon = true } }
+    // Keep the UI search coordinator separate from provider calls. Provider calls fan out
+    // concurrently and must never queue behind the coordinator that waits for their results.
+    private val homeSearchExecutor = Executors.newFixedThreadPool(4) { task -> Thread(task, "home-search-coordinator").apply { isDaemon = true } }
+    private val homeProviderSearchExecutor = Executors.newFixedThreadPool(8) { task -> Thread(task, "home-provider-search").apply { isDaemon = true } }
     private val homeFeedExecutor = Executors.newFixedThreadPool(5) { task -> Thread(task, "home-provider-feed").apply { isDaemon = true } }
     private val homeProviderExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "home-provider-discovery").apply { isDaemon = true } }
     @Volatile private var homeSearchGeneration = 0
@@ -4046,7 +4049,7 @@ class MainActivity : AppCompatActivity() {
             java.util.concurrent.CompletableFuture.supplyAsync({
                 runCatching { runSuspendBlocking { ExtensionRuntime.search(provider, query) } }
                     .onFailure { android.util.Log.w("UltimateHomeSearch", "Search failed for $provider", it) }
-            }, homeSearchExecutor)
+            }, homeProviderSearchExecutor)
         }
         val results = mutableListOf<ExtensionRuntime.ProviderSearchResult>()
         val failures = mutableListOf<String>()
