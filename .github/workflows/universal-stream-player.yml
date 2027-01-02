@@ -4,7 +4,7 @@ name: Ultimate Player APK
 on:
   workflow_dispatch:
   push:
-    branches: ["main"]
+    branches: ["main", "restore-v0.9.36-next-release"]
     paths:
       - "stream-player/**"
       - "latest.json"
