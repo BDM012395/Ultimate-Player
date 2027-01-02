@@ -432,8 +432,26 @@ class OnlineCatalogActivity : Activity() {
                 }
                 if (edit == null) {
                     val targetItems = target.optJSONArray("items") ?: JSONArray()
-                    val alreadyPresent = (0 until targetItems.length()).any { targetItems.optJSONObject(it)?.optString("id") == item.optString("id") }
+                    val incomingUrl = item.optString("streamUrl").ifBlank { item.optString("url") }.trim()
+                    val incomingProvider = item.optString("providerUrl").trim()
+                    val incomingTitle = item.optString("title").trim()
+                    val alreadyPresent = (0 until targetItems.length()).any { index ->
+                        val candidate = targetItems.optJSONObject(index) ?: return@any false
+                        val candidateUrl = candidate.optString("streamUrl").ifBlank { candidate.optString("url") }.trim()
+                        val candidateProvider = candidate.optString("providerUrl").trim()
+                        val sameId = candidate.optString("id") == item.optString("id")
+                        val sameProvider = incomingProvider.isNotBlank() && candidateProvider.equals(incomingProvider, true)
+                        val sameStream = incomingUrl.isNotBlank() && candidateUrl.equals(incomingUrl, true)
+                        val sameTitleAndSource = incomingTitle.isNotBlank() &&
+                            candidate.optString("title").trim().equals(incomingTitle, true) &&
+                            candidate.optString("source").trim().equals(item.optString("source").trim(), true)
+                        sameId || sameProvider || sameStream || sameTitleAndSource
+                    }
                     if (!alreadyPresent) target.put("items", targetItems.put(item))
+                    else {
+                        toast("This item is already in the selected catalog category.")
+                        return@setPositiveButton
+                    }
                 } else if (edit.first != newCategoryId) {
                     val oldGroup = findCategory(edit.first)
                     val oldItems = oldGroup?.optJSONArray("items") ?: JSONArray()
