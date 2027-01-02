@@ -1985,6 +1985,15 @@ class MainActivity : AppCompatActivity() {
         panel.addView(TextView(this).apply { text = "Installed Version: $installedVersion (Build $installedCode)"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 10, 0, 8) })
         val latestStatus = TextView(this).apply { text = "Latest Available Version: Tap Check for Updates"; textSize = 14f; setTextColor(0xFFB8C0CC.toInt()); setPadding(0, 4, 0, 12) }
         panel.addView(latestStatus)
+        val downloadProgress = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            visibility = View.GONE
+        }
+        panel.addView(downloadProgress, LinearLayout.LayoutParams(-1, dp(8)).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(8)
+        })
         val downloadButton = Button(this).apply {
             text = "DOWNLOAD UPDATE"
             visibility = View.GONE
@@ -1992,7 +2001,7 @@ class MainActivity : AppCompatActivity() {
         panel.addView(downloadButton)
         val checkButton = Button(this).apply {
             text = "CHECK FOR UPDATES"
-            setOnClickListener { checkForAppUpdates(installedCode, installedVersion, latestStatus, this, downloadButton) }
+            setOnClickListener { checkForAppUpdates(installedCode, installedVersion, latestStatus, this, downloadButton, downloadProgress) }
         }
         panel.addView(checkButton)
 
@@ -2011,7 +2020,7 @@ class MainActivity : AppCompatActivity() {
         val aboutDialog = AlertDialog.Builder(this).setTitle("About").setView(panel).setPositiveButton("CLOSE", null).create()
         aboutDialog.setOnShowListener {
             // Check automatically when About opens; the manual button remains available.
-            checkForAppUpdates(installedCode, installedVersion, latestStatus, checkButton, downloadButton)
+            checkForAppUpdates(installedCode, installedVersion, latestStatus, checkButton, downloadButton, downloadProgress)
         }
         aboutDialog.show()
     }
@@ -2021,7 +2030,8 @@ class MainActivity : AppCompatActivity() {
         installedVersion: String,
         statusView: TextView,
         checkButton: Button,
-        downloadButton: Button
+        downloadButton: Button,
+        downloadProgress: android.widget.ProgressBar
     ) {
         checkButton.isEnabled = false
         checkButton.text = "CHECKING..."
@@ -2030,8 +2040,8 @@ class MainActivity : AppCompatActivity() {
         Thread {
             var connection: java.net.HttpURLConnection? = null
             try {
-                // Use GitHub Contents API instead of raw CDN, which served stale latest.json.
-                val endpoint = "https://api.github.com/repos/BDM012395/Ultimate-Player/contents/latest.json?ref=main&nocache=" + System.currentTimeMillis()
+                // Fetch the public manifest directly with a cache-busting URL.
+                val endpoint = "https://raw.githubusercontent.com/BDM012395/Ultimate-Player/main/latest.json?nocache=" + System.currentTimeMillis()
                 connection = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = true
@@ -2048,13 +2058,8 @@ class MainActivity : AppCompatActivity() {
                 if (responseCode !in 200..299) {
                     throw java.io.IOException("Update server HTTP $responseCode")
                 }
-                val apiBody = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val apiResponse = JSONObject(apiBody)
-                val encodedManifest = apiResponse.optString("content", "").replace("\\n", "").trim()
-                if (encodedManifest.isBlank()) {
-                    throw IllegalStateException("GitHub update manifest content is empty.")
-                }
-                val body = String(android.util.Base64.decode(encodedManifest, android.util.Base64.DEFAULT), Charsets.UTF_8)
+                val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                if (body.isBlank()) throw IllegalStateException("Official update manifest is empty.")
                 val manifest = JSONObject(body)
                 val latestVersion = manifest.optString("version", "").trim()
                 val targetPackage = manifest.optString("packageName", "").trim()
@@ -2073,7 +2078,7 @@ class MainActivity : AppCompatActivity() {
                         downloadButton.visibility = View.VISIBLE
                         downloadButton.text = "DOWNLOAD v$latestVersion"
                         downloadButton.setOnClickListener {
-                            downloadAndInstallUpdate(apkUrl, downloadButton, statusView)
+                            downloadAndInstallUpdate(apkUrl, downloadButton, statusView, downloadProgress)
                         }
                     } else {
                         statusView.append("\nYou are up to date.")
@@ -2094,33 +2099,78 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun downloadAndInstallUpdate(apkUrl: String, button: Button, statusView: TextView) {
+    private fun downloadAndInstallUpdate(
+        apkUrl: String,
+        button: Button,
+        statusView: TextView,
+        progressBar: android.widget.ProgressBar
+    ) {
         button.isEnabled = false
-        button.text = "DOWNLOADING..."
-        statusView.append("\\nDownloading update inside Ultimate Player...")
+        button.text = "DOWNLOADING 0%"
+        progressBar.progress = 0
+        progressBar.visibility = View.VISIBLE
+        statusView.append("\nDownloading update inside Ultimate Player...")
         Thread {
             var connection: HttpURLConnection? = null
             try {
                 val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
                 val apkFile = java.io.File(updatesDir, "Ultimate-Player-update.apk")
+                if (apkFile.exists()) apkFile.delete()
                 connection = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = true
                     connectTimeout = 20000
                     readTimeout = 60000
                     useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache")
                     setRequestProperty("User-Agent", "UltimatePlayer-Updater")
                 }
                 val response = connection.responseCode
                 if (response !in 200..299) throw java.io.IOException("APK download HTTP $response")
                 val length = connection.contentLengthLong
                 if (length > 0L && length > 250L * 1024L * 1024L) throw java.io.IOException("APK file is unexpectedly large.")
+                var downloaded = 0L
+                var lastUiUpdate = 0L
                 connection.inputStream.use { input ->
-                    java.io.FileOutputStream(apkFile).use { output -> input.copyTo(output) }
+                    java.io.FileOutputStream(apkFile).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            downloaded += count
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastUiUpdate >= 200L || (length > 0L && downloaded >= length)) {
+                                lastUiUpdate = now
+                                val percent = if (length > 0L) ((downloaded * 100L) / length).toInt().coerceIn(0, 100) else -1
+                                runOnUiThread {
+                                    if (percent >= 0) {
+                                        progressBar.progress = percent
+                                        button.text = "DOWNLOADING $percent%"
+                                        statusView.text = "Downloading update: $percent%\n${downloaded / 1024} KB of ${length / 1024} KB"
+                                    } else {
+                                        button.text = "DOWNLOADING"
+                                        statusView.text = "Downloading update: ${downloaded / (1024 * 1024)} MB"
+                                    }
+                                }
+                            }
+                        }
+                        output.fd.sync()
+                    }
                 }
                 if (!apkFile.isFile || apkFile.length() < 1024L) throw java.io.IOException("Downloaded APK is incomplete.")
+                if (length > 0L && apkFile.length() != length) throw java.io.IOException("Download size mismatch; please retry.")
+                val validZip = java.io.FileInputStream(apkFile).use { input ->
+                    val header = ByteArray(4)
+                    input.read(header) == 4 && header[0] == 0x50.toByte() && header[1] == 0x4b.toByte()
+                }
+                if (!validZip) throw java.io.IOException("Downloaded file is not a valid APK archive.")
                 runOnUiThread {
                     try {
+                        progressBar.progress = 100
+                        button.isEnabled = true
+                        button.text = "INSTALL UPDATE"
+                        statusView.append("\nDownload complete. Opening Android installer...")
                         val apkUri = androidx.core.content.FileProvider.getUriForFile(
                             this, "$packageName.fileprovider", apkFile
                         )
@@ -2128,14 +2178,11 @@ class MainActivity : AppCompatActivity() {
                             setDataAndType(apkUri, "application/vnd.android.package-archive")
                             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        button.isEnabled = true
-                        button.text = "INSTALL UPDATE"
-                        statusView.append("\\nDownload complete. Opening Android installer...")
                         startActivity(installIntent)
                     } catch (e: Exception) {
                         button.isEnabled = true
                         button.text = "RETRY DOWNLOAD"
-                        statusView.append("\\nCould not start installer: ${e.message.orEmpty()}")
+                        statusView.append("\nCould not start installer: ${e.message.orEmpty()}")
                     }
                 }
             } catch (e: Exception) {
@@ -2143,7 +2190,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     button.isEnabled = true
                     button.text = "RETRY DOWNLOAD"
-                    statusView.append("\\nUpdate download failed: $detail")
+                    statusView.append("\nUpdate download failed: $detail")
                     Toast.makeText(this, "Update download failed: $detail", Toast.LENGTH_LONG).show()
                 }
             } finally {
@@ -3434,6 +3481,7 @@ class MainActivity : AppCompatActivity() {
             val remaining = java.util.concurrent.atomic.AtomicInteger(pageRequests.size)
             val cardCount = java.util.concurrent.atomic.AtomicInteger(0)
             val anySuccess = java.util.concurrent.atomic.AtomicBoolean(false)
+            val providerErrors = java.util.concurrent.ConcurrentHashMap<String, String>()
 
             fun finishProvider() {
                 if (remaining.decrementAndGet() != 0) return
@@ -3443,8 +3491,9 @@ class MainActivity : AppCompatActivity() {
                     feedHasNext = providers.any { providerHasNext[it] == true }
                     feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
                     if (cardCount.get() == 0 && !append) {
+                        val diagnostic = providers.mapNotNull { name -> providerErrors[name]?.let { "${name}: ${it}" } }.joinToString("\n")
                         feed.addView(TextView(this).apply {
-                            text = "चुने गए Provider से अभी कंटेंट उपलब्ध नहीं है। Internet या provider availability जाँचें।"
+                            text = "चुने गए Provider से अभी कंटेंट उपलब्ध नहीं है। Internet या provider availability जाँचें।" + if (diagnostic.isBlank()) "" else "\n" + diagnostic
                             setTextColor(0xFFFFB6B6.toInt())
                             setPadding(dp(12), dp(16), dp(12), dp(16))
                         })
@@ -3591,6 +3640,11 @@ class MainActivity : AppCompatActivity() {
                         task.get(ExtensionRuntime.homepageTimeoutMs(provider) + 5_000L, TimeUnit.MILLISECONDS)
                         providerPageCompleted = true
 
+                    } catch (error: Throwable) {
+                        providerErrors[provider] = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                        providerTask?.cancel(true)
+                        android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
+                    } finally {
                         // Match the Providers browser: categories first; when this
                         // provider has no usable categories, show its direct content
                         // using the provider Search API. Do this independently per
@@ -3652,10 +3706,6 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                    } catch (error: Throwable) {
-                        providerTask?.cancel(true)
-                        android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
-                    } finally {
                         if (providerPageCompleted) {
                             synchronized(providerNextPage) {
                                 providerHasNext[provider] = providerHasMore.get()
