@@ -147,7 +147,7 @@ jobs:
         run: cp stream-player/app/build/outputs/apk/release/app-release.apk Ultimate-Player.apk
 
       - name: Publish latest APK release
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.app_version.outputs.version }}
