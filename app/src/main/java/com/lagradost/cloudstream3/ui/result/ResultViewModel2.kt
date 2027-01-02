@@ -1214,12 +1214,40 @@ class ResultViewModel2 : ViewModel() {
         }
     }
 
-    /** Snapshot of the complete loaded episode set for catalog export. */
+    /** Snapshot of the complete loaded episode set for catalog export, in season/episode order. */
     fun getCatalogEpisodes(): List<ResultEpisode> =
-        currentEpisodes.values.flatten().distinctBy { it.id }
+        currentEpisodes.entries
+            .sortedWith(compareBy({ it.key.dubStatus.id }, { it.key.season }))
+            .flatMap { it.value }
+            .distinctBy { it.id }
+            .sortedWith(compareBy({ it.season ?: 0 }, { it.episode }, { it.index }))
 
     /** Full provider response backing the currently displayed result page. */
     fun getCatalogLoadResponse(): LoadResponse? = currentResponse
+
+    /**
+     * Resolve playback links for every loaded episode. Results retain their episode
+     * association so the catalog writer can preserve Series -> Season -> Episode.
+     * Episodes without links are returned with an empty list, not silently dropped.
+     */
+    fun extractCatalogLinksForEpisodes(
+        episodes: List<ResultEpisode>,
+        callback: (List<Pair<ResultEpisode, List<ExtractorLink>>>) -> Unit
+    ) {
+        val results = mutableListOf<Pair<ResultEpisode, List<ExtractorLink>>>()
+        fun loadAt(index: Int) {
+            if (index >= episodes.size) {
+                callback(results.toList())
+                return
+            }
+            val episode = episodes[index]
+            loadLinks(episode, isVisible = true) { links ->
+                results.add(episode to links.links)
+                loadAt(index + 1)
+            }
+        }
+        loadAt(0)
+    }
 
     private var currentLoadLinkJob: Job? = null
     private fun acquireSingleLink(
