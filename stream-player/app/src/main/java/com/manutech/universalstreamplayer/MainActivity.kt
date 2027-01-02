@@ -2001,7 +2001,7 @@ class MainActivity : AppCompatActivity() {
         panel.addView(downloadButton)
         val checkButton = Button(this).apply {
             text = "CHECK FOR UPDATES"
-            setOnClickListener { checkForAppUpdates(installedCode, installedVersion, latestStatus, this, downloadButton) }
+            setOnClickListener { checkForAppUpdates(installedCode, installedVersion, latestStatus, this, downloadButton, downloadProgress) }
         }
         panel.addView(checkButton)
 
@@ -2020,7 +2020,7 @@ class MainActivity : AppCompatActivity() {
         val aboutDialog = AlertDialog.Builder(this).setTitle("About").setView(panel).setPositiveButton("CLOSE", null).create()
         aboutDialog.setOnShowListener {
             // Check automatically when About opens; the manual button remains available.
-            checkForAppUpdates(installedCode, installedVersion, latestStatus, checkButton, downloadButton)
+            checkForAppUpdates(installedCode, installedVersion, latestStatus, checkButton, downloadButton, downloadProgress)
         }
         aboutDialog.show()
     }
@@ -2030,7 +2030,8 @@ class MainActivity : AppCompatActivity() {
         installedVersion: String,
         statusView: TextView,
         checkButton: Button,
-        downloadButton: Button
+        downloadButton: Button,
+        downloadProgress: android.widget.ProgressBar
     ) {
         checkButton.isEnabled = false
         checkButton.text = "CHECKING..."
@@ -2039,7 +2040,7 @@ class MainActivity : AppCompatActivity() {
         Thread {
             var connection: java.net.HttpURLConnection? = null
             try {
-                // Use GitHub Contents API instead of raw CDN, which served stale latest.json.
+                // Fetch the public manifest directly with a cache-busting URL.
                 val endpoint = "https://raw.githubusercontent.com/BDM012395/Ultimate-Player/main/latest.json?nocache=" + System.currentTimeMillis()
                 connection = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "GET"
