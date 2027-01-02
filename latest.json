@@ -1,7 +1,7 @@
 {
-  "version": "0.9.48",
-  "versionCode": 89,
+  "version": "0.9.49",
+  "versionCode": 90,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.48/Ultimate-Player.apk",
-  "releaseNotes": "Restored from the exact v0.9.36 source. No intervening application changes; only release version metadata updated."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.49/Ultimate-Player.apk",
+  "releaseNotes": "Home provider loading now uses the same keyword-search fallback as the Providers screen when a provider has no homepage catalog. Provider results are shown on Home and can be opened."
 }
