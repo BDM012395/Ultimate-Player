@@ -3294,6 +3294,7 @@ class MainActivity : AppCompatActivity() {
         var selectedProvider = homeProviderPrefs.getString("selected_provider", "Castle TV") ?: "Castle TV"
         // Search remains available independently; provider choice controls homepage loading.
         var feedLoading = false
+        var keywordFallbackStarted = false
         var feedGeneration = 0
         var feedHasNext = true
         // Pagination cursors are provider-specific: one provider reaching its final page
@@ -3396,6 +3397,7 @@ class MainActivity : AppCompatActivity() {
             if (!append) {
                 feedGeneration++
                 feedLoading = false
+                keywordFallbackStarted = false
                 feed.removeAllViews()
                 feedSeen.clear()
                 categoryItems.clear()
@@ -3441,12 +3443,76 @@ class MainActivity : AppCompatActivity() {
                     feedHasNext = providers.any { providerHasNext[it] == true }
                     feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
                     if (cardCount.get() == 0 && !append) {
-                        feed.addView(TextView(this).apply {
-                            text = if (anySuccess.get()) "चुने हुए Providers ने Homepage Content नहीं दिया।"
-                                   else "Provider Home Feed लोड नहीं हो पाया। Provider और Internet connection जाँचें।"
-                            setTextColor(0xFFC9C6D6.toInt())
-                            setPadding(dp(12), dp(16), dp(12), dp(16))
-                        })
+                        if (!keywordFallbackStarted) {
+                            keywordFallbackStarted = true
+                            val fallbackProviders = providers.toList()
+                            val notice = TextView(this).apply {
+                                text = "Homepage catalog नहीं मिला। Provider Search से पूरा कंटेंट खोजा जा रहा है…"
+                                setTextColor(0xFFC9C6D6.toInt())
+                                setPadding(dp(12), dp(16), dp(12), dp(16))
+                                tag = "home-provider-fallback"
+                            }
+                            feed.addView(notice)
+                            Thread({
+                                val discovered = linkedMapOf<String, ExtensionRuntime.ProviderSearchResult>()
+                                val failures = mutableListOf<String>()
+                                val discoveryQueries = listOf("a", "e", "i", "o", "s", "m", "t", "r", "n", "c")
+                                fallbackProviders.forEach { provider ->
+                                    discoveryQueries.forEach { query ->
+                                        try {
+                                            runSuspendBlocking { ExtensionRuntime.search(provider, query) }
+                                                .forEach { item ->
+                                                    if (item.url.isNotBlank()) discovered.putIfAbsent(provider + "|" + item.url, item)
+                                                }
+                                        } catch (error: Throwable) {
+                                            failures.add(provider + " / " + query)
+                                            android.util.Log.w("UltimateHomeFallback", "Search fallback failed for " + provider + " query " + query, error)
+                                        }
+                                    }
+                                }
+                                runOnUiThread {
+                                    if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                                    feed.findViewWithTag<View>("home-provider-fallback")?.let { feed.removeView(it) }
+                                    if (discovered.isEmpty()) {
+                                        feed.addView(TextView(this).apply {
+                                            text = "इस Provider से कंटेंट नहीं मिला। Internet या provider availability जाँचें।"
+                                            setTextColor(0xFFFFB6B6.toInt())
+                                            setPadding(dp(12), dp(16), dp(12), dp(16))
+                                        })
+                                    } else {
+                                        feed.addView(TextView(this).apply {
+                                            text = "Provider catalog · " + discovered.size + " items (search fallback)"
+                                            setTextColor(0xFFD6A84B.toInt())
+                                            textSize = 15f
+                                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                            setPadding(dp(12), dp(12), dp(12), dp(8))
+                                        })
+                                        discovered.values.forEach { item ->
+                                            val card = TextView(this).apply {
+                                                text = item.title + (item.mediaType?.takeIf { it.isNotBlank() }?.let { " · " + it } ?: "")
+                                                textSize = 14f
+                                                setTextColor(0xFFFFFFFF.toInt())
+                                                setPadding(dp(14), dp(13), dp(14), dp(13))
+                                                setBackgroundColor(0xFF30333D.toInt())
+                                                isClickable = true
+                                                isFocusable = true
+                                                setOnClickListener { showHomeItemDetails(item) }
+                                            }
+                                            feed.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                                                bottomMargin = dp(6)
+                                            })
+                                        }
+                                        if (failures.isNotEmpty()) {
+                                            feed.addView(TextView(this).apply {
+                                                text = failures.size.toString() + " search requests failed; visible results are still available."
+                                                setTextColor(0xFFB8C0CC.toInt())
+                                                setPadding(dp(12), dp(10), dp(12), dp(12))
+                                            })
+                                        }
+                                    }
+                                }
+                            }, "home-provider-keyword-fallback").apply { isDaemon = true }.start()
+                        }
                     } else if (!feedHasNext) {
                         feed.addView(TextView(this).apply {
                             text = "अभी के लिए इतना ही कंटेंट उपलब्ध है।"
