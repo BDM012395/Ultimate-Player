@@ -175,6 +175,7 @@ class MainActivity : AppCompatActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 73014)
         }
         setContentView(R.layout.activity_main)
+        applyDivineTheme()
         rootFrame = findViewById(R.id.root_frame)
         rootContent = findViewById(R.id.root_content)
         showBrandSplash()
@@ -604,6 +605,43 @@ class MainActivity : AppCompatActivity() {
     private var activeBrowseTab: String = "Home"
     private var mediaBrowserScreen: View? = null
 
+    private fun activeDivineTheme(): DivineTheme {
+        val prefs = getSharedPreferences("ultimate_player_theme", MODE_PRIVATE)
+        val id = prefs.getString("active_theme", "radha_krishna") ?: "radha_krishna"
+        return divineThemes.firstOrNull { it.id == id } ?: divineThemes.first()
+    }
+
+    /**
+     * Apply the selected palette to dynamically-built catalog/browser screens.
+     * ImageViews (posters/artwork) and Media3 PlayerView surfaces are deliberately
+     * excluded so provider artwork and video rendering remain unchanged.
+     */
+    private fun styleDivineScreenTree(view: View, theme: DivineTheme) {
+        when (view) {
+            is androidx.media3.ui.PlayerView, is ImageView -> return
+            is EditText -> {
+                view.setTextColor(theme.text)
+                view.setHintTextColor((theme.text and 0x00FFFFFF) or 0x66000000)
+                view.backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accent)
+            }
+            is Button -> {
+                view.setTextColor(theme.accent)
+                view.backgroundTintList = android.content.res.ColorStateList.valueOf(theme.surface)
+            }
+            is TextView -> view.setTextColor(theme.text)
+            is ViewGroup -> {
+                // Only recolour plain colour backgrounds; preserve custom shapes,
+                // gradients, selectors, and drawable artwork.
+                if (view.background is android.graphics.drawable.ColorDrawable) {
+                    view.setBackgroundColor(theme.background)
+                }
+                for (i in 0 until view.childCount) {
+                    styleDivineScreenTree(view.getChildAt(i), theme)
+                }
+            }
+        }
+    }
+
     private fun showMediaBrowserScreen(content: View) {
         closeMediaBrowserScreen()
         rootScroll.visibility = View.GONE
@@ -615,6 +653,7 @@ class MainActivity : AppCompatActivity() {
         ).apply { bottomMargin = navHeight }
         val insertAt = rootFrame.indexOfChild(bottomNavigation).let { if (it < 0) rootFrame.childCount else it }
         rootFrame.addView(content, insertAt, params)
+        styleDivineScreenTree(content, activeDivineTheme())
         mediaBrowserScreen = content
         content.visibility = View.VISIBLE
     }
@@ -637,9 +676,11 @@ class MainActivity : AppCompatActivity() {
             "Series" to R.id.nav_series
         )
         navIds.forEach { (name, id) ->
-            findViewById<Button>(id)?.setTextColor(
-                if (name == tab) 0xFFB4A7FF.toInt() else 0xFFF3F1FC.toInt()
-            )
+            val theme = activeDivineTheme()
+            findViewById<Button>(id)?.apply {
+                setTextColor(if (name == tab) theme.accent else theme.text)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(theme.surface)
+            }
         }
         rootScroll.animate().cancel()
         rootScroll.translationX = 0f
@@ -761,6 +802,7 @@ class MainActivity : AppCompatActivity() {
             item("⇥   Admin Logout", "Remove saved admin access from this device") { confirmAdminLogout() }
         }
         item("⇧   Check for Updates", "Check the latest version and download the official update") { showAboutScreen() }
+        item("✦   Themes", "Choose your app appearance") { showThemeChooser() }
         // Keep the drawer usable on shorter screens: all menu entries, including
         // update access, remain reachable through vertical scrolling.
         val drawerScroll = ScrollView(this).apply {
@@ -778,6 +820,162 @@ class MainActivity : AppCompatActivity() {
         drawer.show()
         drawer.window?.setBackgroundDrawableResource(android.R.color.transparent)
         drawer.window?.setLayout(dp(320), android.view.WindowManager.LayoutParams.MATCH_PARENT)
+    }
+
+    private data class DivineTheme(
+        val id: String,
+        val title: String,
+        val subtitle: String,
+        val background: Int,
+        val surface: Int,
+        val accent: Int,
+        val text: Int
+    )
+
+    private val divineThemes = listOf(
+        DivineTheme("radha_krishna", "राधा-कृष्ण युगल", "Royal Blue & Gold", 0xFF101B30.toInt(), 0xFF14233D.toInt(), 0xFFE4C27A.toInt(), 0xFFF4F0E7.toInt()),
+        DivineTheme("sita_ram", "सीता-राम", "Ayodhya Saffron", 0xFF28180F.toInt(), 0xFF432719.toInt(), 0xFFFFB45C.toInt(), 0xFFFFF1DF.toInt()),
+        DivineTheme("shiva", "महादेव", "Himalayan Indigo", 0xFF101B27.toInt(), 0xFF1B3042.toInt(), 0xFF83D5E8.toInt(), 0xFFEAF6FA.toInt()),
+        DivineTheme("hanuman", "हनुमान जी", "Sindoor & Gold", 0xFF28120F.toInt(), 0xFF482019.toInt(), 0xFFFF9A55.toInt(), 0xFFFFF0E7.toInt()),
+        DivineTheme("vishnu", "भगवान विष्णु", "Ocean Blue", 0xFF0C1D2B.toInt(), 0xFF12334A.toInt(), 0xFF75C8E8.toInt(), 0xFFEAF7FF.toInt()),
+        DivineTheme("ganesh", "श्री गणेश", "Marigold", 0xFF261B0D.toInt(), 0xFF443018.toInt(), 0xFFFFC65A.toInt(), 0xFFFFF5DD.toInt()),
+        DivineTheme("durga", "माता दुर्गा", "Crimson & Gold", 0xFF260F1B.toInt(), 0xFF45182B.toInt(), 0xFFFF91A8.toInt(), 0xFFFFEEF2.toInt()),
+        DivineTheme("krishna", "श्री कृष्ण", "Vrindavan Peacock", 0xFF10221F.toInt(), 0xFF193B34.toInt(), 0xFF8AD8B4.toInt(), 0xFFEFFFF5.toInt())
+    )
+
+    private fun applyDivineTheme() {
+        val prefs = getSharedPreferences("ultimate_player_theme", MODE_PRIVATE)
+        val themeId = prefs.getString("active_theme", "radha_krishna") ?: "radha_krishna"
+        val theme = divineThemes.firstOrNull { it.id == themeId } ?: divineThemes.first()
+        window.statusBarColor = theme.background
+        window.navigationBarColor = theme.background
+        findViewById<View>(R.id.root_frame)?.setBackgroundColor(theme.background)
+        findViewById<View>(R.id.root_scroll)?.setBackgroundColor(theme.background)
+        findViewById<View>(R.id.root_content)?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        findViewById<View>(R.id.bottom_navigation)?.apply {
+            setBackgroundColor(theme.surface)
+            elevation = dp(12).toFloat()
+        }
+
+        // Theme the stable Home chrome without touching poster ImageViews or the
+        // Media3 player surface. Content artwork remains owned by its provider.
+        findViewById<TextView>(R.id.header_title)?.setTextColor(theme.text)
+        findViewById<TextView>(R.id.status_text)?.setTextColor(theme.accent)
+        findViewById<EditText>(R.id.home_search_box)?.apply {
+            setTextColor(theme.text)
+            setHintTextColor((theme.text and 0x00FFFFFF) or 0x66000000)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accent)
+        }
+        findViewById<ImageButton>(R.id.home_menu_button)?.apply {
+            imageTintList = android.content.res.ColorStateList.valueOf(theme.text)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(theme.surface)
+        }
+        listOf(R.id.nav_home, R.id.nav_live_tv, R.id.nav_movies, R.id.nav_series).forEach { id ->
+            findViewById<Button>(id)?.let { button ->
+                button.setTextColor(if (id == R.id.nav_home) theme.accent else theme.text)
+                button.backgroundTintList = android.content.res.ColorStateList.valueOf(theme.surface)
+            }
+        }
+    }
+
+    private fun showThemeChooser() {
+        val prefs = getSharedPreferences("ultimate_player_theme", MODE_PRIVATE)
+        val active = prefs.getString("active_theme", "radha_krishna") ?: "radha_krishna"
+        val dialog = Dialog(this)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(20), dp(18), dp(14))
+            setBackground(android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF111820.toInt())
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), 0xFF9D7B43.toInt())
+            })
+        }
+        panel.addView(TextView(this).apply {
+            text = "DIVINE THEMES"
+            textSize = 19f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+            setTextColor(0xFFE4C27A.toInt())
+        })
+        panel.addView(TextView(this).apply {
+            text = "ऑफलाइन उपलब्ध भक्ति-आधारित रंग थीम चुनें"
+            textSize = 12f
+            setTextColor(0xFFB8C1D0.toInt())
+            setPadding(0, dp(5), 0, dp(12))
+        })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        divineThemes.forEach { theme ->
+            val selected = active == theme.id
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(theme.surface)
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(if (selected) 2 else 1), if (selected) theme.accent else 0xFF46505C.toInt())
+                }
+                isClickable = true
+                isFocusable = true
+            }
+            val swatch = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                if (theme.id == "radha_krishna") {
+                    setImageResource(R.drawable.rk_background)
+                    contentDescription = "Radha Krishna theme image"
+                } else {
+                    setImageDrawable(android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(theme.accent, theme.background, theme.surface)
+                    ).apply { cornerRadius = dp(10).toFloat() })
+                    contentDescription = theme.title + " colour preview"
+                }
+            }
+            card.addView(swatch, LinearLayout.LayoutParams(dp(66), dp(54)))
+            val labels = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+            }
+            labels.addView(TextView(this).apply {
+                text = theme.title
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(theme.text)
+            })
+            labels.addView(TextView(this).apply {
+                text = if (selected) "✓ लागू है • " + theme.subtitle else theme.subtitle
+                textSize = 11f
+                setTextColor(theme.accent)
+                setPadding(0, dp(3), 0, 0)
+            })
+            card.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            card.setOnClickListener {
+                prefs.edit().putString("active_theme", theme.id).apply()
+                applyDivineTheme()
+                Toast.makeText(this, theme.title + " थीम लागू हो गई", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(list, android.view.ViewGroup.LayoutParams(-1, -2))
+        }
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { height = dp(430) })
+        val close = Button(this).apply {
+            text = "CLOSE"
+            isAllCaps = true
+            setTextColor(0xFFE4C27A.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF263A5A.toInt())
+            setOnClickListener { dialog.dismiss() }
+        }
+        panel.addView(close, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+        dialog.setContentView(panel)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels - dp(28)).coerceAtMost(dp(440)), dp(570))
     }
 
     private fun showUnifiedCatalogManager() {
