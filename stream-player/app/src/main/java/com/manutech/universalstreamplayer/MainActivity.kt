@@ -3560,6 +3560,7 @@ class MainActivity : AppCompatActivity() {
                         providerTask = java.util.concurrent.FutureTask<Unit> {
                             ExtensionRuntime.getMainPage(provider, requestedPage).forEach { section ->
                             anySuccess.set(true)
+                            providerCardCount.addAndGet(section.items.size)
                             if (section.hasNext) providerHasMore.set(true)
                             runOnUiThread {
                                 if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
@@ -3616,7 +3617,6 @@ class MainActivity : AppCompatActivity() {
                                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                                 visibleItems.forEach { item ->
                                     cardCount.incrementAndGet()
-                                    providerCardCount.incrementAndGet()
                                     val wideArtwork = item.horizontalImages
                                     val tileWidth = if (wideArtwork) dp(184) else dp(124)
                                     val posterHeight = if (wideArtwork) dp(104) else dp(166)
