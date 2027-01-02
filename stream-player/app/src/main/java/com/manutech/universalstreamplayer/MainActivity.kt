@@ -812,10 +812,28 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.root_frame)?.setBackgroundColor(theme.background)
         findViewById<View>(R.id.root_scroll)?.setBackgroundColor(theme.background)
         findViewById<View>(R.id.root_content)?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        findViewById<View>(R.id.bottom_navigation)?.setBackgroundColor(theme.surface)
+        findViewById<View>(R.id.bottom_navigation)?.apply {
+            setBackgroundColor(theme.surface)
+            elevation = dp(12).toFloat()
+        }
+
+        // Theme the stable Home chrome without touching poster ImageViews or the
+        // Media3 player surface. Content artwork remains owned by its provider.
+        findViewById<TextView>(R.id.header_title)?.setTextColor(theme.text)
+        findViewById<TextView>(R.id.status_text)?.setTextColor(theme.accent)
+        findViewById<EditText>(R.id.home_search_box)?.apply {
+            setTextColor(theme.text)
+            setHintTextColor((theme.text and 0x00FFFFFF) or 0x66000000)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accent)
+        }
+        findViewById<ImageButton>(R.id.home_menu_button)?.apply {
+            imageTintList = android.content.res.ColorStateList.valueOf(theme.text)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(theme.surface)
+        }
         listOf(R.id.nav_home, R.id.nav_live_tv, R.id.nav_movies, R.id.nav_series).forEach { id ->
             findViewById<Button>(id)?.let { button ->
                 button.setTextColor(if (id == R.id.nav_home) theme.accent else theme.text)
+                button.backgroundTintList = android.content.res.ColorStateList.valueOf(theme.surface)
             }
         }
     }
