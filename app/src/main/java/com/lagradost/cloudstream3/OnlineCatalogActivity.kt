@@ -198,6 +198,7 @@ class OnlineCatalogActivity : Activity() {
         })
         root.addView(button("LOGOUT") {
             adminKey = ""
+            clearSavedAdminKey()
             catalog = JSONObject()
             toast("Logged out")
             home()
@@ -462,6 +463,23 @@ class OnlineCatalogActivity : Activity() {
                     }
                     oldGroup?.put("items", kept)
                     target.put("items", (target.optJSONArray("items") ?: JSONArray()).put(item))
+                } else {
+                    // Replace the edited object in-place; editing a clone without this
+                    // replacement silently discarded same-category metadata changes.
+                    val targetItems = target.optJSONArray("items") ?: JSONArray()
+                    val replaced = JSONArray()
+                    var found = false
+                    for (i in 0 until targetItems.length()) {
+                        val candidate = targetItems.optJSONObject(i) ?: continue
+                        if (!found && candidate.optString("id") == item.optString("id")) {
+                            replaced.put(item)
+                            found = true
+                        } else {
+                            replaced.put(candidate)
+                        }
+                    }
+                    if (!found) throw IllegalStateException("Edited catalog item was not found")
+                    target.put("items", replaced)
                 }
                 renderCatalog()
             }
