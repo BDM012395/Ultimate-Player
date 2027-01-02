@@ -896,21 +896,43 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultAddToCatalog.isVisible = true
                     resultAddToCatalog.setOnClickListener {
                         val pageData = (viewModel.page.value as? Resource.Success)?.value
-                        val draft = org.json.JSONObject().apply {
-                            put("id", "cloudstream-" + java.util.UUID.randomUUID().toString().replace("-", ""))
-                            put("title", pageData?.title ?: ep.name)
-                            put("description", pageData?.plotText?.asString(requireContext()) ?: ep.description.orEmpty())
-                            put("providerUrl", pageData?.url.orEmpty())
-                            put("posterUrl", pageData?.posterImage ?: ep.poster.orEmpty())
-                            put("backdropUrl", pageData?.posterBackgroundImage ?: pageData?.backgroundPosterUrl.orEmpty())
-                            put("logoUrl", pageData?.logoUrl.orEmpty())
-                            put("year", pageData?.yearText?.asString(requireContext()).orEmpty())
-                            put("rating", pageData?.ratingText?.asString(requireContext()).orEmpty())
-                            put("genres", org.json.JSONArray(pageData?.tags ?: emptyList<String>()))
-                            put("language", pageData?.apiName?.asString(requireContext()).orEmpty())
+                        resultAddToCatalog.isEnabled = false
+                        viewModel.extractLinksForCatalog(ep) { links ->
+                            resultAddToCatalog.isEnabled = true
+                            if (links.isEmpty()) {
+                                Toast.makeText(requireContext(), "Provider did not return a playable stream. Metadata was not published.", Toast.LENGTH_LONG).show()
+                                return@extractLinksForCatalog
+                            }
+                            val labels = links.map { "${it.name} · ${it.quality}p" }.toTypedArray()
+                            AlertDialog.Builder(requireContext())
+                                .setTitle("Select stream for catalog")
+                                .setItems(labels) { _, selected ->
+                                    val link = links.getOrNull(selected) ?: return@setItems
+                                    val draft = org.json.JSONObject().apply {
+                                        put("id", "cloudstream-" + java.util.UUID.randomUUID().toString().replace("-", ""))
+                                        put("title", pageData?.title ?: ep.name)
+                                        put("description", pageData?.plotText?.asString(requireContext()) ?: ep.description.orEmpty())
+                                        put("providerUrl", pageData?.url.orEmpty())
+                                        put("posterUrl", pageData?.posterImage ?: ep.poster.orEmpty())
+                                        put("backdropUrl", pageData?.posterBackgroundImage ?: pageData?.backgroundPosterUrl.orEmpty())
+                                        put("logoUrl", pageData?.logoUrl.orEmpty())
+                                        put("year", pageData?.yearText?.asString(requireContext()).orEmpty())
+                                        put("rating", pageData?.ratingText?.asString(requireContext()).orEmpty())
+                                        put("genres", org.json.JSONArray(pageData?.tags ?: emptyList<String>()))
+                                        put("language", pageData?.apiName?.asString(requireContext()).orEmpty())
+                                        put("url", link.url)
+                                        put("streamUrl", link.url)
+                                        put("referer", link.referer)
+                                        put("headers", org.json.JSONObject(link.headers))
+                                        put("quality", link.quality)
+                                        put("source", link.name)
+                                    }
+                                    startActivity(Intent(requireContext(), OnlineCatalogActivity::class.java)
+                                        .putExtra("catalog_prefill_json", draft.toString()))
+                                }
+                                .setNegativeButton("Cancel", null)
+                                .show()
                         }
-                        startActivity(Intent(requireContext(), OnlineCatalogActivity::class.java)
-                            .putExtra("catalog_prefill_json", draft.toString()))
                     }
                     resultPlayMovie.setOnLongClickListener {
                         viewModel.handleAction(
