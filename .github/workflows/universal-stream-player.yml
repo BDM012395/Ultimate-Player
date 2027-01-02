@@ -142,6 +142,10 @@ jobs:
           assert manifest['packageName'] == 'com.manutech.universalplayer.clone', 'package identity mismatch'
           print('In-app update manifest verified.')
           PY
+          APK="stream-player/app/build/outputs/apk/release/app-release.apk"
+          BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.manutech.universalplayer.clone' versionCode='${VERSION_CODE}' versionName='${VERSION}'" >/dev/null
+          echo "Release APK package, versionName and versionCode match latest.json."
 
       - name: Prepare release APK
         run: cp stream-player/app/build/outputs/apk/release/app-release.apk Ultimate-Player.apk
