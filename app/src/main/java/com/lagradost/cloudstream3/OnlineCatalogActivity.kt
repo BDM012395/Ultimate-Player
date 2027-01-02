@@ -360,6 +360,12 @@ class OnlineCatalogActivity : Activity() {
             minLines = 2
             setText(existing?.optString("description") ?: "")
         }
+        val yearInput = EditText(this).apply { hint = "Year"; setText(existing?.optString("year") ?: "") }
+        val ratingInput = EditText(this).apply { hint = "Rating"; setText(existing?.optString("rating") ?: "") }
+        val languageInput = EditText(this).apply { hint = "Language"; setText(existing?.optString("language") ?: "") }
+        val backdropInput = EditText(this).apply { hint = "Backdrop URL"; setText(existing?.optString("backdropUrl") ?: "") }
+        val logoInput = EditText(this).apply { hint = "Logo URL"; setText(existing?.optString("logoUrl") ?: "") }
+        val providerInput = EditText(this).apply { hint = "Provider page URL (reference only)"; setText(existing?.optString("providerUrl") ?: "") }
         val categorySpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@OnlineCatalogActivity, android.R.layout.simple_spinner_dropdown_item, labels)
             setSelection(ids.indexOf(edit?.first ?: "movies").let { if (it >= 0) it else 0 })
@@ -381,6 +387,12 @@ class OnlineCatalogActivity : Activity() {
             addView(streamInput)
             addView(posterInput)
             addView(descriptionInput)
+            addView(yearInput)
+            addView(ratingInput)
+            addView(languageInput)
+            addView(backdropInput)
+            addView(logoInput)
+            addView(providerInput)
         }
 
         AlertDialog.Builder(this)
@@ -408,6 +420,12 @@ class OnlineCatalogActivity : Activity() {
                 item.put("title", title)
                 item.put("posterUrl", posterInput.text.toString().trim())
                 item.put("description", descriptionInput.text.toString().trim())
+                item.put("year", yearInput.text.toString().trim())
+                item.put("rating", ratingInput.text.toString().trim())
+                item.put("language", languageInput.text.toString().trim())
+                item.put("backdropUrl", backdropInput.text.toString().trim())
+                item.put("logoUrl", logoInput.text.toString().trim())
+                item.put("providerUrl", providerInput.text.toString().trim())
                 if (!hasPrivatePlayback) {
                     item.put("url", stream)
                     item.put("streamUrl", stream)
