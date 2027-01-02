@@ -3549,16 +3549,18 @@ class MainActivity : AppCompatActivity() {
 
             pageRequests.forEach { (provider, requestedPage) ->
                 val providerHasMore = java.util.concurrent.atomic.AtomicBoolean(false)
+                val providerCardCount = java.util.concurrent.atomic.AtomicInteger(0)
                 var providerPageCompleted = false
-                var providerTask: java.util.concurrent.FutureTask<Boolean>? = null
+                var providerTask: java.util.concurrent.FutureTask<Unit>? = null
                 homeFeedExecutor.execute {
                     try {
                         // Bound the entire provider homepage call, including registry lookup,
                         // category reflection and provider callbacks. A provider that ignores
                         // coroutine cancellation must not keep the Home feed spinner forever.
-                        providerTask = java.util.concurrent.FutureTask<Boolean> {
-                            ExtensionRuntime.getMainPageProgressive(provider, requestedPage) { section ->
+                        providerTask = java.util.concurrent.FutureTask<Unit> {
+                            kotlinx.coroutines.runBlocking { ExtensionRuntime.getMainPage(provider, requestedPage) }.forEach { section ->
                             anySuccess.set(true)
+                            providerCardCount.addAndGet(section.items.size)
                             if (section.hasNext) providerHasMore.set(true)
                             runOnUiThread {
                                 if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
@@ -3674,6 +3676,116 @@ class MainActivity : AppCompatActivity() {
                         Thread(task, "home-feed-provider-" + provider).apply { isDaemon = true }.start()
                         task.get(ExtensionRuntime.homepageTimeoutMs(provider) + 5_000L, TimeUnit.MILLISECONDS)
                         providerPageCompleted = true
+                        // Match Provider Browse: when the provider has no homepage items,
+                        // use its existing Search API as a best-effort discovery fallback.
+                        if (providerCardCount.get() == 0) {
+                            val discovered = linkedMapOf<String, ExtensionRuntime.ProviderSearchResult>()
+                            listOf("a", "e", "i", "o", "s", "m", "t", "r", "n", "c").forEach { query ->
+                                runCatching {
+                                    kotlinx.coroutines.runBlocking { ExtensionRuntime.search(provider, query) }
+                                }.onSuccess { items ->
+                                    items.forEach { item ->
+                                        if (item.url.isNotBlank()) discovered.putIfAbsent(item.url, item)
+                                    }
+                                }.onFailure { error ->
+                                    android.util.Log.w("UltimateHomeFeed", "Search fallback failed for " + provider + " query=" + query, error)
+                                }
+                            }
+                            if (discovered.isNotEmpty() && requestGeneration == feedGeneration && !isFinishing && !isDestroyed) {
+                                runOnUiThread {
+                                    if (requestGeneration != feedGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                                    val fallbackItems = discovered.values.map { item ->
+                                        ExtensionRuntime.HomePageItem(
+                                            providerName = item.providerName,
+                                            sectionName = "Auto-discovered",
+                                            title = item.title,
+                                            url = item.url,
+                                            posterUrl = item.posterUrl,
+                                            posterHeaders = item.posterHeaders,
+                                            backgroundPosterUrl = item.backgroundPosterUrl,
+                                            logoUrl = item.logoUrl,
+                                            mediaType = item.mediaType,
+                                            year = item.year,
+                                            quality = item.quality,
+                                            plot = item.plot,
+                                            horizontalImages = false
+                                        )
+                                    }
+                                    val fallbackSection = ExtensionRuntime.HomePageSection(
+                                        providerName = provider,
+                                        name = "Auto-discovered",
+                                        items = fallbackItems,
+                                        hasNext = false
+                                    )
+                                    val block = LinearLayout(this@MainActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        setPadding(0, dp(5), 0, dp(10))
+                                    }
+                                    block.addView(TextView(this@MainActivity).apply {
+                                        text = "Auto-discovered · " + fallbackItems.size + " items"
+                                        textSize = 17f
+                                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                        setTextColor(0xFF9B8CFF.toInt())
+                                        setPadding(dp(4), dp(10), dp(4), dp(7))
+                                    })
+                                    val scroll = android.widget.HorizontalScrollView(this@MainActivity).apply {
+                                        isHorizontalScrollBarEnabled = false
+                                        clipToPadding = false
+                                    }
+                                    val rail = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                                    fallbackSection.items.forEach { item ->
+                                        val tile = LinearLayout(this@MainActivity).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            setPadding(dp(5), dp(5), dp(5), dp(5))
+                                            setBackgroundColor(0xFF20222B.toInt())
+                                            isClickable = true
+                                            isFocusable = true
+                                        }
+                                        val poster = ImageView(this@MainActivity).apply {
+                                            scaleType = ImageView.ScaleType.CENTER_CROP
+                                            setBackgroundColor(0xFF303846.toInt())
+                                        }
+                                        tile.addView(poster, LinearLayout.LayoutParams(dp(114), dp(166)))
+                                        tile.addView(TextView(this@MainActivity).apply {
+                                            text = item.title
+                                            textSize = 12f
+                                            maxLines = 2
+                                            ellipsize = android.text.TextUtils.TruncateAt.END
+                                            setTextColor(0xFFFFFFFF.toInt())
+                                            setPadding(dp(2), dp(6), dp(2), dp(2))
+                                        }, LinearLayout.LayoutParams(dp(114), -2))
+                                        val imageUrl = item.posterUrl?.takeIf { it.isNotBlank() }
+                                            ?: item.backgroundPosterUrl?.takeIf { it.isNotBlank() }
+                                        if (!imageUrl.isNullOrBlank()) {
+                                            val headers = Headers.Builder().apply {
+                                                item.posterHeaders.forEach { (key, value) -> add(key, value) }
+                                            }.build()
+                                            poster.load(imageUrl) {
+                                                headers(headers)
+                                                crossfade(true)
+                                                memoryCachePolicy(CachePolicy.ENABLED)
+                                                diskCachePolicy(CachePolicy.ENABLED)
+                                                placeholder(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                                error(android.graphics.drawable.ColorDrawable(0xFF303846.toInt()))
+                                            }
+                                        }
+                                        tile.setOnClickListener {
+                                            showHomeItemDetails(ExtensionRuntime.ProviderSearchResult(
+                                                item.providerName, item.title, item.url, item.posterUrl, item.mediaType,
+                                                item.posterHeaders, item.backgroundPosterUrl, item.logoUrl,
+                                                item.year, item.quality, item.plot
+                                            ))
+                                        }
+                                        rail.addView(tile, LinearLayout.LayoutParams(dp(124), -2).apply { rightMargin = dp(7) })
+                                    }
+                                    scroll.addView(rail)
+                                    block.addView(scroll)
+                                    feed.findViewWithTag<View>("home-feed-loading")?.let { feed.removeView(it) }
+                                    feed.addView(block, LinearLayout.LayoutParams(-1, -2))
+                                    cardCount.addAndGet(fallbackItems.size)
+                                }
+                            }
+                        }
                     } catch (error: Throwable) {
                         providerTask?.cancel(true)
                         android.util.Log.w("UltimateHomeFeed", "getMainPage failed or timed out for " + provider + " page " + requestedPage, error)
