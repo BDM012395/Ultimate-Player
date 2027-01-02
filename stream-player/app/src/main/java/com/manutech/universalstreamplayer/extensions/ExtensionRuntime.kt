@@ -73,9 +73,6 @@ object ExtensionRuntime {
     )
 
     private val loaded = ConcurrentHashMap<String, LoadedExtension>()
-    // Multiple Activity lifecycle paths can request installed-provider loading at once.
-    // Serialize registry mutation and provider lookup so APIHolder is never read mid-rebuild.
-    private val registryLock = Any()
     private data class CachedLoad(val savedAtMs: Long, val response: Any)
     private val loadResponseCache = ConcurrentHashMap<String, CachedLoad>()
     private const val LOAD_CACHE_TTL_MS = 10 * 60 * 1000L
@@ -83,7 +80,7 @@ object ExtensionRuntime {
     private const val BASE_PLUGIN = "com.lagradost.cloudstream3.plugins.BasePlugin"
     private const val API_HOLDER = "com.lagradost.cloudstream3.APIHolder"
 
-    fun load(context: Context, packageFile: File, expectedSha256: String): LoadedExtension = synchronized(registryLock) {
+    fun load(context: Context, packageFile: File, expectedSha256: String): LoadedExtension {
         // Initialize the Android-specific CloudStream API context before extension
         // code runs; the JVM target intentionally has a no-op context bridge.
         com.lagradost.api.setContext(context.applicationContext)
@@ -131,31 +128,12 @@ object ExtensionRuntime {
             }
         }
 
-        // A plugin can register providers/extractors before its load() method throws,
-        // or registry initialization can fail after load() returns. Roll back both
-        // registries and invoke the upstream lifecycle hook so a failed package cannot
-        // leave partially registered providers in the host process.
-        try {
-            reflectionStage("Plugin load for " + displayName) {
-                val androidLoad = pluginClass.methods.firstOrNull { method -> method.name == "load" && method.parameterTypes.contentEquals(arrayOf(Context::class.java)) }
-                if (androidLoad != null) androidLoad.invoke(plugin, context)
-                else basePluginClass.getMethod("load").invoke(plugin)
-            }
-            reflectionStage("Provider registry initialization for " + displayName) { initializeProviderRegistry(context) }
-        } catch (error: Throwable) {
-            runCatching {
-                basePluginClass.getMethod("beforeUnload").invoke(plugin)
-            }.onFailure { cleanupError ->
-                error.addSuppressed(cleanupError)
-            }
-            runCatching {
-                removeRegisteredProviders(context, canonicalFile.absolutePath)
-            }.onFailure { cleanupError ->
-                error.addSuppressed(cleanupError)
-            }
-            loadResponseCache.clear()
-            throw error
+        reflectionStage("Plugin load for " + displayName) {
+            val androidLoad = pluginClass.methods.firstOrNull { method -> method.name == "load" && method.parameterTypes.contentEquals(arrayOf(Context::class.java)) }
+            if (androidLoad != null) androidLoad.invoke(plugin, context)
+            else basePluginClass.getMethod("load").invoke(plugin)
         }
+        reflectionStage("Provider registry initialization for " + displayName) { initializeProviderRegistry(context) }
         val loadedExtension = LoadedExtension(
             internalName = internalName,
             displayName = displayName,
@@ -200,38 +178,12 @@ object ExtensionRuntime {
                 // Third-party provider startup can block indefinitely. Bound the wait
                 // so UI screens can report a failed provider instead of spinning forever.
                 val task = FutureTask<LoadedExtension> {
-                    val extension = load(context.applicationContext, file, hash.readText().trim())
-                    if (Thread.currentThread().isInterrupted) {
-                        // A timed-out FutureTask may continue running when provider
-                        // code ignores interruption. Clean up only after load() has
-                        // returned, so late registrations cannot survive the timeout.
-                        runCatching {
-                            Class.forName(BASE_PLUGIN, true, context.classLoader)
-                                .getMethod("beforeUnload")
-                                .invoke(extension.plugin)
-                        }.onFailure {
-                            android.util.Log.w("ExtensionRuntime", "Late provider cleanup hook failed for " + file.name, it)
-                        }
-                        loaded.remove(extension.internalName, extension)
-                        runCatching {
-                            removeRegisteredProviders(context.applicationContext, file.canonicalPath)
-                        }.onFailure {
-                            android.util.Log.w("ExtensionRuntime", "Late provider registry cleanup failed for " + file.name, it)
-                        }
-                        loadResponseCache.clear()
-                        throw InterruptedException("Provider load completed after its startup timeout.")
-                    }
-                    extension
+                    load(context.applicationContext, file, hash.readText().trim())
                 }
                 Thread(task, "provider-load-" + file.name).apply { isDaemon = true }.start()
                 return try {
                     task.get(20, TimeUnit.SECONDS)
                 } catch (error: java.util.concurrent.TimeoutException) {
-                    // FutureTask.cancel(true) interrupts the loader thread but cannot
-                    // force-stop provider code that ignores interruption. If that code
-                    // later returns from load(), the worker must undo its registrations
-                    // before it exits; otherwise a timed-out package can register after
-                    // the previous version has already been restored.
                     task.cancel(true)
                     android.util.Log.e("ExtensionRuntime", "Timed out loading installed provider " + file.name, error)
                     null
@@ -730,7 +682,7 @@ object ExtensionRuntime {
         holderClass.getMethod("initAll").invoke(holder)
     }
 
-    private fun providers(): List<Any> = synchronized(registryLock) {
+    private fun providers(): List<Any> {
         val holderClass = Class.forName(API_HOLDER)
         val holder = holderClass.getField("INSTANCE").get(null)
         val value = holderClass.getMethod("getAllProviders").invoke(holder) as? Iterable<*>

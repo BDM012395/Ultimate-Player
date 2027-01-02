@@ -24,9 +24,6 @@ import kotlin.coroutines.startCoroutine
 
 class ExtensionsActivity : AppCompatActivity() {
     private val worker = Executors.newFixedThreadPool(6)
-    // Isolate repository I/O and installed-provider startup from UI actions.
-    private val repositoryWorker = Executors.newFixedThreadPool(3)
-    private val providerLoader = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var content: LinearLayout
     private lateinit var repositorySection: LinearLayout
@@ -100,7 +97,7 @@ class ExtensionsActivity : AppCompatActivity() {
         handleRepositoryDeepLink(intent?.data)
 
         setBusy("Loading installed providers…")
-        providerLoader.execute {
+        worker.execute {
             val loadResult = runCatching { ExtensionRuntime.loadInstalled(this@ExtensionsActivity) }
             mainHandler.post {
                 if (isFinishing || isDestroyed) return@post
@@ -260,10 +257,10 @@ class ExtensionsActivity : AppCompatActivity() {
                         val repository = ExtensionRepositoryClient.loadRepository(url)
                         repository to ExtensionRepositoryClient.loadExtensions(repository)
                     }
-                }, repositoryWorker).thenApply { result -> url to result }
+                }, worker).thenApply { result -> url to result }
             }
             requests.forEach { request ->
-                val (url, result) = runCatching { request.get(90, java.util.concurrent.TimeUnit.SECONDS) }.getOrElse {
+                val (url, result) = runCatching { request.get() }.getOrElse {
                     errors.add("Repository request failed: ${it.message ?: "Unknown error"}")
                     return@forEach
                 }
@@ -882,8 +879,6 @@ class ExtensionsActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         worker.shutdownNow()
-        repositoryWorker.shutdownNow()
-        providerLoader.shutdownNow()
         super.onDestroy()
     }
 }
