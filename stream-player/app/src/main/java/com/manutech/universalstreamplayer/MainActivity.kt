@@ -2146,10 +2146,10 @@ class MainActivity : AppCompatActivity() {
                                     if (percent >= 0) {
                                         progressBar.progress = percent
                                         button.text = "DOWNLOADING $percent%"
-                                        statusView.text = "Downloading update: $percent%\n\${downloaded / 1024} KB of \${length / 1024} KB"
+                                        statusView.text = "Downloading update: $percent%\n${downloaded / 1024} KB of ${length / 1024} KB"
                                     } else {
                                         button.text = "DOWNLOADING"
-                                        statusView.text = "Downloading update: \${downloaded / (1024 * 1024)} MB"
+                                        statusView.text = "Downloading update: ${downloaded / (1024 * 1024)} MB"
                                     }
                                 }
                             }
@@ -2181,7 +2181,7 @@ class MainActivity : AppCompatActivity() {
                     } catch (e: Exception) {
                         button.isEnabled = true
                         button.text = "RETRY DOWNLOAD"
-                        statusView.append("\nCould not start installer: \${e.message.orEmpty()}")
+                        statusView.append("\nCould not start installer: ${e.message.orEmpty()}")
                     }
                 }
             } catch (e: Exception) {
@@ -2681,8 +2681,8 @@ class MainActivity : AppCompatActivity() {
                         category.setSelection(categories.indexOf(info.category).coerceAtLeast(0))
                         titleInput.tag = info.image
                         previewStatus.text = buildString {
-                            append("पहचाना गया: \${info.title}")
-                            if (info.description.isNotBlank()) append("\n\${info.description}")
+                            append("पहचाना गया: ${info.title}")
+                            if (info.description.isNotBlank()) append("\n${info.description}")
                             append(if (info.image.isNotBlank()) "\nपोस्टर/इमेज मिली।" else "\nइमेज नहीं मिली; डिफॉल्ट इमेज रहेगी।")
                         }
                         detectButton.isEnabled = true
