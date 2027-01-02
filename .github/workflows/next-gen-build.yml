@@ -223,7 +223,7 @@ jobs:
       - name: Build Ultimate Player stable release APK
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace :app:testStableReleaseUnitTest :app:assembleStableRelease
+          ./gradlew --no-daemon --stacktrace :app:testStableDebugUnitTest :app:assembleStableRelease
 
       - name: Verify APK package, version, and NOVA signing certificate
         shell: bash
