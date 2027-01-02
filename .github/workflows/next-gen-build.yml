@@ -6,6 +6,7 @@ name: Ultimate Player Next Gen Build
       - next-gen-pure-cloudstream
     paths:
       - .github/workflows/next-gen-build.yml
+      - gradle/libs.versions.toml
       - app/src/main/java/com/lagradost/cloudstream3/OnlineCatalogActivity.kt
       - app/src/main/java/com/lagradost/cloudstream3/ui/result/ResultFragmentPhone.kt
       - app/src/main/java/com/lagradost/cloudstream3/ui/result/ResultViewModel2.kt
