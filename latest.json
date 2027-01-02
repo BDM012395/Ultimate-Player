@@ -1,7 +1,7 @@
 {
-  "version": "0.9.54",
-  "versionCode": 94,
+  "version": "0.9.55",
+  "versionCode": 95,
   "packageName": "com.manutech.universalplayer.clone",
-  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.54/Ultimate-Player.apk",
-  "releaseNotes": "Ultimate Player v0.9.54: Improves Home provider feed loading by reusing the existing Provider Browse homepage loading path and adding best-effort search discovery when the provider homepage has no items. Existing Provider Browse behavior and app identity are retained."
+  "apkUrl": "https://github.com/BDM012395/Ultimate-Player/releases/download/v0.9.55/Ultimate-Player.apk",
+  "releaseNotes": "Ultimate Player v0.9.55: Prevents duplicate Home provider feed requests when restoring or changing the selected provider. Home now starts a single feed request through its existing provider-loading path. App identity and stable signing configuration are unchanged."
 }
