@@ -4,7 +4,7 @@ plugins {
 android {
     namespace = "com.manutech.universalstreamplayer"
     compileSdk = 36
-    defaultConfig {
+    // v0.9.55 release: single-request Home provider feed fix.\n    defaultConfig {
         applicationId = "com.manutech.universalplayer.clone"
         minSdk = 23
         targetSdk = 35
